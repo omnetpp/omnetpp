@@ -149,6 +149,15 @@ class Chart:
         self.result_types = result_types # comma-separated list, as in the template, e.g. "scalar,vector"
 
 
+    def copy(self):
+        """
+        Returns a copy of the chart with a new ID. The copy is not part of
+        any Analysis.
+        """
+        return Chart(name=self.name, type=self.type, template=self.template, icon=self.icon, script=self.script,
+                     dialog_pages=[DialogPage(page.id, page.label, page.content) for page in self.dialog_pages],
+                     properties=self.properties, created_with=self.created_with, result_types=self.result_types)
+
     def __repr__(self):
         return f"Chart(type='{self.type}',name='{self.name}',id={self.id})"
 
@@ -166,6 +175,13 @@ class Folder:
 
     def __len__(self):
         return len(self.items)
+
+    def copy(self):
+        """
+        Returns a deep copy of the folder: the folder and everything in it
+        get new IDs. The copy is not part of any Analysis.
+        """
+        return Folder(name=self.name, items=[item.copy() for item in self.items])
 
     def __repr__(self):
         return f"Folder(name='{self.name}', {len(self.items)} items)"
@@ -315,6 +331,117 @@ class Analysis:
         if path is None:
             return None
         return " / ".join([ segment.name for segment in path[1:] ])
+
+    def collect_items(self, folder=None):
+        """
+        Returns all charts and folders in the specified folder, or in this
+        Analysis if no folder is given, recursively, in document order (a
+        folder comes before its contents).
+        """
+        if folder is None:
+            folder = self.root_folder
+        items = list()
+        for item in folder:
+            items.append(item)
+            if type(item) == Folder:
+                items += self.collect_items(item)
+        return items
+
+    def collect_folders(self, folder=None):
+        """
+        Returns all folders in the specified folder, or in this Analysis if no
+        folder is given, recursively, in document order.
+        """
+        return [item for item in self.collect_items(folder) if type(item) == Folder]
+
+    def find_item(self, id):
+        """
+        Returns the chart or folder with the given ID (a string or an int), or
+        None if there is no such item in this Analysis.
+        """
+        id = str(id)
+        for item in self.collect_items():
+            if item.id == id:
+                return item
+        return None
+
+    def get_parent(self, item):
+        """
+        Returns the folder that contains the item. For items at the top level,
+        this is `root_folder`. Raises ValueError if the item is not part of this
+        Analysis.
+        """
+        return self._get_path_checked(item)[-2]
+
+    def insert_item(self, item, folder=None, before=None):
+        """
+        Inserts a chart or folder that is not yet part of this Analysis. It is
+        inserted into `folder` (default: the folder of `before` if given,
+        otherwise `root_folder`), before the item `before` (default: at the
+        end). Raises ValueError if the item is already part of this Analysis,
+        if it would introduce a duplicate ID, if `folder` is not part of this
+        Analysis, or if `before` is not in `folder`.
+        """
+        if type(item) not in (Chart, Folder):
+            raise TypeError(f"Only charts and folders can be inserted into an Analysis, not {item!r}")
+        if item is self.root_folder or self.get_item_path(item) is not None:
+            raise ValueError(f"{item!r} is already part of the Analysis")
+        new_ids = [item.id] + ([i.id for i in self.collect_items(item)] if type(item) == Folder else [])
+        existing_ids = {i.id for i in self.collect_items()}
+        clashing_ids = [id for id in new_ids if id in existing_ids]
+        if clashing_ids:
+            raise ValueError(f"Cannot insert {item!r}: ID(s) already used in the Analysis: {', '.join(clashing_ids)}")
+        folder, index = self._resolve_position(folder, before)
+        folder.items.insert(index, item)
+
+    def remove_item(self, item):
+        """
+        Removes the chart or folder (with its contents) from this Analysis.
+        Raises ValueError if the item is not part of this Analysis.
+        """
+        self.get_parent(item).items.remove(item)
+
+    def move_item(self, item, folder=None, before=None):
+        """
+        Moves a chart or folder within this Analysis: into `folder` (default:
+        the folder of `before` if given, otherwise `root_folder`), before the
+        item `before` (default: at the end). Raises ValueError if the item is
+        not part of this Analysis, or if the move would put a folder into
+        itself or into one of its subfolders, or if `before` is the item itself
+        or is not in `folder`.
+        """
+        self._get_path_checked(item)
+        if before is item:
+            raise ValueError(f"Cannot move {item!r} before itself")
+        target_folder = folder if folder is not None else self.get_parent(before) if before is not None else self.root_folder
+        if type(item) == Folder and (target_folder is item or self._get_path_checked(target_folder, allow_root=True).count(item) > 0):
+            raise ValueError(f"Cannot move {item!r} into itself or into one of its subfolders")
+        self._resolve_position(folder, before) # validate before changing anything
+        self.remove_item(item)
+        folder, index = self._resolve_position(folder, before) # the index may have changed by the removal
+        folder.items.insert(index, item)
+
+    def _get_path_checked(self, item, allow_root=False):
+        if allow_root and item is self.root_folder:
+            return [self.root_folder]
+        path = self.get_item_path(item)
+        if path is None:
+            raise ValueError(f"{item!r} is not part of the Analysis")
+        return path
+
+    def _resolve_position(self, folder, before):
+        """Helper for insert_item() and move_item(): returns (folder, index)."""
+        if folder is None:
+            folder = self.get_parent(before) if before is not None else self.root_folder
+        self._get_path_checked(folder, allow_root=True)
+        if type(folder) != Folder:
+            raise ValueError(f"{folder!r} is not a folder")
+        if before is None:
+            return folder, len(folder.items)
+        for index, child in enumerate(folder.items):
+            if child is before:
+                return folder, index
+        raise ValueError(f"{before!r} is not in folder {folder!r}")
 
     def run_chart(self, chart, wd, workspace, extra_props=dict(), show=False, suppress_print=False):
         """
