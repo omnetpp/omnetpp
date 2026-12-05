@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<analysis version="2">
+    <inputs>
+        <input pattern="results/*.sca"/>
+        <input pattern="/project/results/a&amp;b &lt;x&gt; &quot;y&quot;.vec"/>
+    </inputs>
+    <charts>
+        <chart createdWith="OMNeT++ 6.5.0" icon="icons/full/obj/barchart.png" id="1" name="quotes &quot; ' &lt;angle&gt; &amp; amp, tab&#9;newline&#10;CR&#13;, éő &#119070;" resultTypes="scalar" template="barchart_mpl" type="MATPLOTLIB">
+            <script><![CDATA[import math
+# a ]]]]><![CDATA[> in a comment, and a non-BMP character: 𝄞
+print('é')
+
+]]></script>
+            <dialogPage id="INPUT" label="Input"><![CDATA[<?xml version="1.0"?>
+<xswt>
+  <label text="&quot;x&quot;"/>
+</xswt>
+]]></dialogPage>
+            <dialogPage id="EMPTY" label="Empty page"/>
+            <property name="filter" value="name =~ &quot;x y&quot; AND (&#10;    module =~ **.host[0]&#10;)"/>
+            <property name="empty" value=""/>
+            <property name="compare" value="a &gt; b &amp;&amp; c &lt; d"/>
+            <property name="matplotlibrc" value="lines.linewidth: 2&#10;"/>
+        </chart>
+        <folder id="2" name="Folder / with slash">
+            <chart createdWith="" icon="icons/full/obj/linechart.png" id="3" name="empty script" resultTypes="vector" template="linechart_native" type="LINE">
+                <script/>
+            </chart>
+            <folder id="4" name="empty folder"/>
+        </folder>
+        <chart createdWith="OMNeT++ 6.5.0" icon="icons/full/obj/histogramchart.png" id="5" name="last" resultTypes="histogram,statistic" template="histogramchart_native" type="HISTOGRAM">
+            <script><![CDATA[print(1)]]></script>
+            <property name="title" value="Last"/>
+        </chart>
+    </charts>
+</analysis>

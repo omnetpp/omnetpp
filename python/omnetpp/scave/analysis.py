@@ -7,11 +7,11 @@ module is `opp_charttool`.
 
 import logging
 import os
+import re
 import sys
 import importlib
-import xml.etree.ElementTree as ET
-import xml.dom.minidom as minidom # because ET cannot pretty-print
-from xml.parsers.expat import ExpatError
+import xml.dom.minidom as minidom # not ElementTree: it merges CDATA sections with the text around them
+from xml.dom import Node
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 import omnetpp.scave.impl.results_nativemodule as results_module
@@ -48,6 +48,68 @@ def _make_id(id_attr:str):
             _next_id = id + 1
     return str(id)
 
+# XML helpers for loading and saving. The output imitates what the IDE writes
+# (AnalysisSaver.java, serialized by the JDK's XML serializer with indentation):
+# see `Analysis.to_anf_string()`.
+
+def _get_attr(element, name):
+    """Returns the value of the attribute, or None if the element does not have it."""
+    return element.getAttribute(name) if element.hasAttribute(name) else None
+
+def _child_elements(element, tag=None):
+    """Returns the child elements, optionally only those with the given tag."""
+    return [node for node in element.childNodes if node.nodeType == Node.ELEMENT_NODE and (tag is None or node.tagName == tag)]
+
+def _get_content(element):
+    """
+    Returns the content of a <script> or <dialogPage> element. If the element
+    has CDATA sections, only they count, so the indentation around them is not
+    included; otherwise it is the whole text.
+    """
+    cdata = [node.data for node in element.childNodes if node.nodeType == Node.CDATA_SECTION_NODE]
+    if cdata:
+        return "".join(cdata) # a "]]>" in the text is split across two sections
+    return "".join(node.data for node in element.childNodes if node.nodeType == Node.TEXT_NODE)
+
+_INVALID_XML_CHARS = re.compile('[^\t\n\r\x20-\ud7ff\ue000-\ufffd\U00010000-\U0010ffff]')
+
+_ATTR_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\t': '&#9;', '\n': '&#10;', '\r': '&#13;' }
+
+def _check_xml_chars(text):
+    m = _INVALID_XML_CHARS.search(text)
+    if m:
+        raise ValueError(f"Character U+{ord(m.group()):04X} cannot be stored in an XML file: {text!r}")
+
+def _escape_attr(value):
+    # like the JDK serializer: characters outside the BMP become character references
+    value = str(value)
+    _check_xml_chars(value)
+    return re.sub('[&<>"\t\n\r]|[\U00010000-\U0010ffff]', lambda m: _ATTR_ESCAPES.get(m.group()) or f"&#{ord(m.group())};", value)
+
+def _cdata(text):
+    _check_xml_chars(text)
+    return "<![CDATA[" + text.replace("]]>", "]]]]><![CDATA[>") + "]]>"
+
+def _serialize_element(out, element, depth):
+    """
+    Appends the element to the `out` list of strings. `element` is a (tag, attrs,
+    body) tuple, where body is a list of elements, or a string (written as CDATA),
+    or None. Attributes whose value is None are omitted. Attributes are written
+    sorted by name, as the IDE's DOM keeps them sorted.
+    """
+    tag, attrs, body = element
+    indent = "    " * depth
+    start_tag = indent + "<" + tag + "".join(f' {name}="{_escape_attr(value)}"' for name, value in sorted(attrs.items()) if value is not None)
+    if isinstance(body, str) and body:
+        out.append(f"{start_tag}>{_cdata(body)}</{tag}>\n")
+    elif isinstance(body, list) and body:
+        out.append(start_tag + ">\n")
+        for child in body:
+            _serialize_element(out, child, depth + 1)
+        out.append(f"{indent}</{tag}>\n")
+    else:
+        out.append(start_tag + "/>\n")
+
 class DialogPage:
     """
     Represents a dialog page in a `Chart`. Dialog pages have an ID, a label
@@ -66,7 +128,7 @@ class Chart:
     dialog pages (which make up the contents of the Chart Properties dialog in the IDE),
     and properties (which are what the *Chart Properties* dialog in the IDE edits).
     """
-    def __init__(self, id:str=None, name:str="", type:str="MATPLOTLIB", template:str=None, icon:str=None, script:str="", dialog_pages=list(), properties=dict(), created_with:str=None):
+    def __init__(self, id:str=None, name:str="", type:str="MATPLOTLIB", template:str=None, icon:str=None, script:str="", dialog_pages=list(), properties=dict(), created_with:str=None, result_types:str=None):
         assert type in ["MATPLOTLIB", "BAR", "LINE", "HISTOGRAM"]
         self.id = _make_id(id)
         self.name = name
@@ -78,6 +140,7 @@ class Chart:
         self.dialog_pages = dialog_pages.copy()
         self.properties = properties.copy()
         self.created_with = created_with
+        self.result_types = result_types # comma-separated list, as in the template, e.g. "scalar,vector"
 
 
     def __repr__(self):
@@ -302,54 +365,56 @@ class Analysis:
         Reads the given anf file and returns its content as an `Analysis` object.
         """
         try:
-            analysis = ET.parse(anf_file_name).getroot()
+            analysis = minidom.parse(anf_file_name).documentElement
 
             # must come before the version check: legacy files have no "version" attribute
-            if analysis.tag == '{http://www.omnetpp.org/omnetpp/scave}Analysis':
+            if analysis.namespaceURI == 'http://www.omnetpp.org/omnetpp/scave':
                 raise RuntimeError(f"This file was created with an older version of OMNeT++ (one before 6.0) and cannot be "
                                   + "loaded by this tool. The IDE might be able to open it and convert it to the new format.")
 
-            version = analysis.get('version')
+            if analysis.tagName != "analysis":
+                raise RuntimeError(f"Not an analysis file: the root element is <{analysis.tagName}>, expected <analysis>")
+
+            version = _get_attr(analysis, 'version')
             if version != "2":
                 raise RuntimeError(f"Unsupported analysis file version: \"{version}\" (only \"2\" is supported).")
 
-            def make_folder(folder_elem):
+            def make_items(container_elem):
                 items = list()
-                for child_elem in folder_elem:
-                    if child_elem.tag == 'folder':
+                for child_elem in _child_elements(container_elem):
+                    if child_elem.tagName == 'folder':
                         items.append(make_folder(child_elem))
-                    elif child_elem.tag == 'chart':
+                    elif child_elem.tagName == 'chart':
                         items.append(make_chart(child_elem))
-                    else:
-                        pass
+                return items
+
+            def make_folder(folder_elem):
                 return Folder(
-                    id = folder_elem.get('id'),
-                    name = folder_elem.get('name'),
-                    items = items)
+                    id = _get_attr(folder_elem, 'id'),
+                    name = _get_attr(folder_elem, 'name'),
+                    items = make_items(folder_elem))
 
             def make_chart(chart_elem):
-                def content(element):
-                    if element is not None and element.text is not None:
-                        return element.text.strip()+"\n" # should get the CDATA contents instead, but shouldn't matter much
-                    return ""
-
-                script = content(chart_elem.find('script'))
-                dialog_pages = [ DialogPage(id = dp.get('id'), label = dp.get('label'), content = content(dp)) for dp in chart_elem.findall('dialogPage') ]
-                props = { p.get('name') : p.get('value') for p in chart_elem.findall('property') }
+                script_elems = _child_elements(chart_elem, 'script')
+                script = _get_content(script_elems[0]) if script_elems else ""
+                dialog_pages = [ DialogPage(id = _get_attr(dp, 'id'), label = _get_attr(dp, 'label'), content = _get_content(dp)) for dp in _child_elements(chart_elem, 'dialogPage') ]
+                props = { _get_attr(p, 'name') : _get_attr(p, 'value') for p in _child_elements(chart_elem, 'property') }
 
                 return Chart(
-                    id = chart_elem.get('id'),
-                    type = chart_elem.get('type'),
-                    name = chart_elem.get('name'),
-                    template = chart_elem.get('template'),
-                    icon = chart_elem.get('icon'),
+                    id = _get_attr(chart_elem, 'id'),
+                    type = _get_attr(chart_elem, 'type'),
+                    name = _get_attr(chart_elem, 'name'),
+                    template = _get_attr(chart_elem, 'template'),
+                    icon = _get_attr(chart_elem, 'icon'),
                     script = script,
                     dialog_pages = dialog_pages,
                     properties = props,
-                    created_with = chart_elem.get('createdWith'))
+                    created_with = _get_attr(chart_elem, 'createdWith'),
+                    result_types = _get_attr(chart_elem, 'resultTypes'))
 
-            inputs = [input_elem.get('pattern') for input_elem in analysis.findall("inputs/input")]
-            items = make_folder(analysis.find('charts')).items
+            inputs = [_get_attr(input_elem, 'pattern') for inputs_elem in _child_elements(analysis, 'inputs') for input_elem in _child_elements(inputs_elem, 'input')]
+            charts_elems = _child_elements(analysis, 'charts')
+            items = make_items(charts_elems[0]) if charts_elems else []
             return Analysis(inputs, items)
 
         except Exception as e:
@@ -542,66 +607,56 @@ class Analysis:
 
     def to_anf_file(self, filename):
         """
-        Saves the analysis to the given .anf file.
+        Saves the analysis to the given .anf file. The file content is the same
+        as what the IDE would write (see `to_anf_string()`).
         """
-        domTree = minidom.parseString("<analysis version='2'/>")
-        analysisEl = domTree.documentElement
+        content = self.to_anf_string()
+        with open(filename, 'w', encoding='utf-8', newline='\n') as f:
+            f.write(content)
 
-        # utility functions
-        def appendChild(parent, tag):
-            return parent.appendChild(domTree.createElement(tag))
-        def setAttr(element, name, value):
-            if value is not None:
-                # working around https://bugs.python.org/issue5752 with the replace
-                element.setAttribute(name, str(value).replace("\n", "💩"))
-        def setContent(element, text):
-            element.appendChild(domTree.createCDATASection(text))
-            element.appendChild(domTree.createTextNode("\n"))
+    def to_anf_string(self):
+        """
+        Returns the analysis in the .anf file format, as a string. The output is
+        the same as what the IDE writes (the format, the attribute order, the
+        escaping, the indentation), so that if a file is loaded and saved again,
+        only the changed parts differ. Lines are always terminated with LF.
+        """
+        def folder_element(folder):
+            return ("folder", {"id": folder.id, "name": folder.name}, items_elements(folder.items))
 
-        def makeFolderEl(folder, tag='folder'):
-            folderEl = domTree.createElement(tag)
-            setAttr(folderEl, 'id', folder.id)
-            setAttr(folderEl, 'name', folder.name)
-            for child in folder.items:
-                if type(child) == Chart:
-                    folderEl.appendChild(makeChartEl(child))
-                elif type(child) == Folder:
-                    folderEl.appendChild(makeFolderEl(child))
+        def chart_element(chart):
+            attrs = {
+                "id": chart.id,
+                "name": chart.name,
+                "template": chart.template,
+                "type": chart.type,
+                "icon": chart.icon,
+                "resultTypes": chart.result_types,
+                "createdWith": chart.created_with
+            }
+            children = [("script", {}, chart.script)]
+            children += [("dialogPage", {"id": page.id, "label": page.label}, page.content) for page in chart.dialog_pages]
+            children += [("property", {"name": key, "value": value}, None) for key, value in chart.properties.items()]
+            return ("chart", attrs, children)
+
+        def items_elements(items):
+            elements = []
+            for item in items:
+                if type(item) == Chart:
+                    elements.append(chart_element(item))
+                elif type(item) == Folder:
+                    elements.append(folder_element(item))
                 else:
-                    pass
-            return folderEl
+                    raise TypeError(f"Unexpected item in the Analysis: {item!r}")
+            return elements
 
-        def makeChartEl(chart):
-            chartEl = domTree.createElement('chart')
-            setAttr(chartEl, "id", chart.id)
-            setAttr(chartEl, "type", chart.type)
-            setAttr(chartEl, "name", chart.name)
-            setAttr(chartEl, "template", chart.template)
-            setAttr(chartEl, "icon", chart.icon)
-            scriptEl = appendChild(chartEl, "script")
-            setContent(scriptEl, chart.script)
-            for dialog_page in chart.dialog_pages:
-                dialogpageEl = appendChild(chartEl, "dialogPage")
-                setAttr(dialogpageEl, "id", dialog_page.id)
-                setAttr(dialogpageEl, "label", dialog_page.label)
-                setContent(dialogpageEl, dialog_page.content)
-            for key,value in chart.properties.items():
-                propertyEl = appendChild(chartEl, "property")
-                setAttr(propertyEl, "name", key)
-                setAttr(propertyEl, "value", value)
-            return chartEl
+        inputs = ("inputs", {}, [("input", {"pattern": input}, None) for input in self.inputs])
+        charts = ("charts", {}, items_elements(self.root_folder.items))
+        analysis = ("analysis", {"version": "2"}, [inputs, charts])
 
-        # build DOM tree
-        inputsEl = appendChild(analysisEl,"inputs")
-        for input in self.inputs:
-            inputEl = appendChild(inputsEl, "input")
-            setAttr(inputEl, "pattern", input)
-        analysisEl.appendChild(makeFolderEl(self.root_folder, 'charts'))
-
-        # write to file
-        with open(filename, 'wt') as f:
-            xml = domTree.toprettyxml(indent="    ", newl="\n")
-            f.write(xml.replace("💩", "&#10;"))
+        out = ['<?xml version="1.0" encoding="UTF-8" standalone="no"?>\n']
+        _serialize_element(out, analysis, 0)
+        return "".join(out)
 
 def load_anf_file(anf_file_name):
     """
