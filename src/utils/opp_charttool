@@ -75,7 +75,6 @@ def parse_command_line():
 
     argv = sys.argv[1:]
 
-    COMMANDS = ["info", "run", "imageexport", "dataexport", "templates"]
     if argv and argv[0] not in COMMANDS \
             and not argv[0].startswith("-") and argv[0].endswith(".anf"):
         argv = ["info"] + argv
@@ -91,7 +90,8 @@ def parse_command_line():
 
     return args
 
-def do_templates_command(templates_path, print_properties, verbose):
+def do_templates_command(args):
+    templates_path, print_properties, verbose = args.templates_path, args.print_properties, args.verbose
     dirs = [os.path.abspath(dir) for dir in templates_path.split(":")] if templates_path else []
     if verbose:
         print("Loading from: " + ":".join(dirs + get_chart_template_locations()) + "\n")
@@ -104,7 +104,8 @@ def do_templates_command(templates_path, print_properties, verbose):
                 value = template.properties[key]
                 print(f'    {key} = {repr(value)}')
 
-def do_info_command(anf_file, analysis, selected_charts, all_charts):
+def do_info_command(args):
+    anf_file, analysis, all_charts, selected_charts = load_and_select_charts(args)
     print(anf_file + ":\n")
     print(f"Inputs:\n")
     for i, input in enumerate(analysis.inputs):
@@ -189,44 +190,25 @@ def msg_from_chained_exception(e):
         e = e.__cause__ if isinstance(e, BaseException) else None
     return msg
 
-def main():
-    try:
-        logging.basicConfig(format='%(levelname)s: %(message)s', force=True)
+def load_and_select_charts(args):
+    """Loads the analysis file given on the command line, and selects charts in it."""
+    anf_file = args.anf_file[0]
+    analysis = load_anf_file(anf_file)
 
-        args = parse_command_line()
+    if False: # debug output
+        import json
+        print(json.dumps(analysis, default=lambda obj: vars(obj), indent=4, separators=(',', ': ')))
 
-        if args.command == 'templates':
-            do_templates_command(args.templates_path, args.print_properties, args.verbose)
-            exit(0)
+    all_charts = analysis.collect_charts()
+    selected_charts = select_charts(args, analysis, all_charts)
+    return anf_file, analysis, all_charts, selected_charts
 
-        utils.set_verbose_export(args.verbose)
-        logging.getLogger("omnetpp.scave").setLevel(args.log_level)
-
-        anf_file = args.anf_file[0]
-        anf_dir = os.path.dirname(os.path.abspath(anf_file))
-
-        analysis = load_anf_file(anf_file)
-
-        if False: # debug output
-            import json
-            print(json.dumps(analysis, default=lambda obj: vars(obj), indent=4, separators=(',', ': ')))
-
-        all_charts = analysis.collect_charts()
-        selected_charts = select_charts(args, analysis, all_charts)
-
-        if args.command == 'info':
-            do_info_command(anf_file, analysis, selected_charts, all_charts)
-            exit(0)
-
-        workspace = resolve_workspace(anf_file, args)
-        props = dict([split_keyvalue(i, "in a -D option") for i in args.properties])
-
-    except Exception as e:
-        if not args.debug:
-            print("Error: " + msg_from_chained_exception(e), file = sys.stderr)
-            exit(1)
-        else:
-            raise e
+def do_chart_running_command(args):
+    """Implements the run, imageexport and dataexport commands."""
+    anf_file, analysis, all_charts, selected_charts = load_and_select_charts(args)
+    anf_dir = os.path.dirname(os.path.abspath(anf_file))
+    workspace = resolve_workspace(anf_file, args)
+    props = dict([split_keyvalue(i, "in a -D option") for i in args.properties])
 
     error_list = []
     for chart in selected_charts:
@@ -253,6 +235,35 @@ def main():
     if error_list:
         print("Failed charts: " + ", ".join(error_list), file = sys.stderr)
         sys.exit(1)
+
+COMMAND_HANDLERS = {
+    "info": do_info_command,
+    "run": do_chart_running_command,
+    "imageexport": do_chart_running_command,
+    "dataexport": do_chart_running_command,
+    "templates": do_templates_command,
+}
+
+COMMANDS = list(COMMAND_HANDLERS.keys())
+
+def main():
+    args = None
+    try:
+        logging.basicConfig(format='%(levelname)s: %(message)s', force=True)
+
+        args = parse_command_line()
+
+        utils.set_verbose_export(args.verbose)
+        logging.getLogger("omnetpp.scave").setLevel(args.log_level)
+
+        COMMAND_HANDLERS[args.command](args)
+
+    except Exception as e:
+        if args is None or not args.debug:
+            print("Error: " + msg_from_chained_exception(e), file = sys.stderr)
+            exit(1)
+        else:
+            raise e
 
 if __name__ == "__main__":
     main()
