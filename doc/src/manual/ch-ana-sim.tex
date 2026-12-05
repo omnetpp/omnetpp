@@ -855,7 +855,7 @@ graphics that appear as the result of running the chart script.
 
 Chart scripts can also be used outside the IDE. The scripts saved as part of the
 IDE's analysis files (\ttt{.anf}) can be viewed or run using the
-\fprog{opp\_chartool} command-line program. Additionally, the result processing
+\fprog{opp\_charttool} command-line program. Additionally, the result processing
 capabilities can be utilized in standalone Python scripts. When chart scripts
 are run outside the IDE, the native plotting widgets are ``emulated'' using
 Matplotlib.
@@ -888,7 +888,7 @@ The following packages are added by {\opp}:
     displaying plots with the IDE's native plotting widgets. The API closely
     resembles \ttt{matplotlib.pyplot}, facilitating the porting of scripts between
     the two APIs. When a chart script runs without the native plotting widget
-    environment, such as when executed from \fprog{opp\_chartool}, the functions
+    environment, such as when executed from \fprog{opp\_charttool}, the functions
     are emulated using Matplotlib.
   \item \textit{omnetpp.scave.utils}: A collection of utility functions for data
     manipulation and plotting, built on top of \ttt{DataFrame}s and the
