@@ -163,9 +163,10 @@ def select_charts(args, analysis, all_charts):
         except IndexError:
             raise IndexError(f'Chart index out of range 0..{len(all_charts)-1}')
     for chart_name in names:
-        selected_charts += [c for c in all_charts if chart_name in analysis.get_item_path_as_string(c)]
-        if not selected_charts:
+        matching_charts = [c for c in all_charts if chart_name in analysis.get_item_path_as_string(c)]
+        if not matching_charts:
             raise LookupError(f'String "{chart_name}" does not occur in any chart\'s name or path')
+        selected_charts += matching_charts
 
     if not selected_charts:
         selected_charts = all_charts

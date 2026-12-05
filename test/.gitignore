@@ -3,4 +3,5 @@
 scave/results_api/Makefile
 scave/analysis/out.anf
 scave/analysis/work/
+scave/charttool/work/
 scave/charttemplates/*.anf
