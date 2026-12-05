@@ -155,10 +155,10 @@ class Folder:
     """
     Represents a folder in an `Analysis`. Folders may contain charts and further folders.
     """
-    def __init__(self, id:str=None, name:str="", items=list()):
+    def __init__(self, id:str=None, name:str="", items=None):
         self.id = _make_id(id)
         self.name = name
-        self.items = items
+        self.items = [] if items is None else items
 
     def __iter__(self):
         return iter(self.items)
@@ -360,8 +360,8 @@ class Analysis:
     allow reading/writing `anf` files, and running the charts in them for interactive
     display, image/data export or other side effects.
     """
-    def __init__(self, inputs=list(), items=list()):
-        self.inputs = inputs
+    def __init__(self, inputs=None, items=None):
+        self.inputs = [] if inputs is None else inputs
         self.root_folder = Folder(items=items)
 
     @staticmethod
