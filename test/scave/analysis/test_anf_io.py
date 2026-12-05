@@ -71,6 +71,26 @@ with open("work/old_python_writer.anf", "w") as f:
 """)
 check(load_anf_file("work/old_python_writer.anf").collect_charts()[0].script == "print(1)\n", "script from a file of the old Python writer")
 
+# items with a missing or duplicate ID get a new, unique ID
+with open("work/ids.anf", "w") as f:
+    f.write("""<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<analysis version="2">
+    <inputs/>
+    <charts>
+        <chart name="no id" type="MATPLOTLIB"/>
+        <chart id="0" name="id 0" type="MATPLOTLIB"/>
+        <folder id="7" name="id 7">
+            <chart id="7" name="id 7 again" type="MATPLOTLIB"/>
+        </folder>
+    </charts>
+</analysis>
+""")
+analysis = load_anf_file("work/ids.anf")
+items =analysis.collect_charts() + [f for f in analysis.root_folder.items if isinstance(f, Folder)]
+ids = [item.id for item in items]
+check(len(set(ids)) == len(ids), f"item IDs must be unique, got: {ids}")
+check(analysis.collect_charts()[1].id == "0", "an item keeps its ID if it is unique")
+
 # characters that XML cannot store are rejected on saving, as by the IDE
 try:
     Analysis(inputs=["a\x01b"], items=[]).to_anf_string()

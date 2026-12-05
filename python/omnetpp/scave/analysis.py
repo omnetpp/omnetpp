@@ -44,9 +44,14 @@ def _make_id(id_attr:str):
         id = _next_id
         _next_id += 1
     else:
-        if _next_id <= id:
-            _next_id = id + 1
+        _reserve_ids_up_to(id)
     return str(id)
+
+def _reserve_ids_up_to(max_id:int):
+    """Makes sure that new IDs will be larger than max_id."""
+    global _next_id
+    if _next_id <= max_id:
+        _next_id = max_id + 1
 
 # XML helpers for loading and saving. The output imitates what the IDE writes
 # (AnalysisSaver.java, serialized by the JDK's XML serializer with indentation):
@@ -379,6 +384,30 @@ class Analysis:
             if version != "2":
                 raise RuntimeError(f"Unsupported analysis file version: \"{version}\" (only \"2\" is supported).")
 
+            # Item IDs must be unique within the file. As in the IDE (AnalysisItem.setIdIfUnique()),
+            # an item with a missing or duplicate ID gets a new one. New IDs are assigned
+            # above all IDs in the file, so they cannot clash with an item that comes later.
+            def numeric_id(item_elem):
+                try:
+                    return int(_get_attr(item_elem, 'id'))
+                except (TypeError, ValueError):
+                    return None # missing, or invalid (_make_id() reports it)
+
+            item_elems = analysis.getElementsByTagName('chart') + analysis.getElementsByTagName('folder')
+            numeric_ids = [id for id in map(numeric_id, item_elems) if id is not None]
+            if numeric_ids:
+                _reserve_ids_up_to(max(numeric_ids))
+            used_ids = set()
+
+            def unique_id(item_elem):
+                id = numeric_id(item_elem)
+                if id is None:
+                    return _get_attr(item_elem, 'id')
+                if id in used_ids:
+                    return None
+                used_ids.add(id)
+                return str(id)
+
             def make_items(container_elem):
                 items = list()
                 for child_elem in _child_elements(container_elem):
@@ -390,7 +419,7 @@ class Analysis:
 
             def make_folder(folder_elem):
                 return Folder(
-                    id = _get_attr(folder_elem, 'id'),
+                    id = unique_id(folder_elem),
                     name = _get_attr(folder_elem, 'name'),
                     items = make_items(folder_elem))
 
@@ -401,7 +430,7 @@ class Analysis:
                 props = { _get_attr(p, 'name') : _get_attr(p, 'value') for p in _child_elements(chart_elem, 'property') }
 
                 return Chart(
-                    id = _get_attr(chart_elem, 'id'),
+                    id = unique_id(chart_elem),
                     type = _get_attr(chart_elem, 'type'),
                     name = _get_attr(chart_elem, 'name'),
                     template = _get_attr(chart_elem, 'template'),
