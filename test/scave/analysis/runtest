@@ -1,3 +1,4 @@
 #! /bin/sh
 python3 test_anf_io.py || exit 1
+python3 test_charttemplate.py || exit 1
 python3 anf_from_templates.py

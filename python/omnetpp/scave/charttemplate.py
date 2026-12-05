@@ -12,7 +12,7 @@ class ChartTemplate:
     """
     Represents a chart template.
     """
-    def __init__(self, id:str, name:str, type:str, icon:str, script:str, dialog_pages, properties):
+    def __init__(self, id:str, name:str, type:str, icon:str, script:str, dialog_pages, properties, result_types:str=None, description:str=None):
         """
         Creates a chart template from the given data elements.
 
@@ -25,6 +25,9 @@ class ChartTemplate:
         - `script` (string): The Python chart script.
         - `dialog_pages` (list of `DialogPage`): Pages of the "Configure Chart" dialog.
         - `properties` (string->string dictionary): Initial values for chart properties.
+        - `result_types` (string): The result types the chart template is for, as a
+          comma-separated list (e.g. "scalar" or "histogram,statistics"), or None.
+        - `description` (string): The description of the chart template, in HTML, or None.
         """
         assert type in ["MATPLOTLIB", "BAR", "LINE", "HISTOGRAM"]
         self.id = id
@@ -35,6 +38,8 @@ class ChartTemplate:
         self.script = script
         self.dialog_pages = dialog_pages.copy()
         self.properties = properties.copy()
+        self.result_types = result_types
+        self.description = description
 
     def __repr__(self):
         return self.id
@@ -64,7 +69,20 @@ class ChartTemplate:
             if unknown_keys:
                 raise KeyError("Refusing to set chart properties not defined in the chart template {}: {}".format(repr(self.id), str(unknown_keys)))
             all_props.update(props)
-        return analysis.Chart(type=self.type, name=name, template=self.id, icon=self.icon, script=self.script, dialog_pages=self.dialog_pages.copy(), properties=all_props)
+        return analysis.Chart(type=self.type, name=name, template=self.id, icon=self.icon, script=self.script, dialog_pages=self.dialog_pages.copy(), properties=all_props,
+                              result_types=_normalize_result_types(self.result_types), created_with="OMNeT++ " + __version__)
+
+# The result type names in the order the IDE writes them (ScaveModelUtil.getResultTypesAsStringList())
+_RESULT_TYPES = ["parameter", "scalar", "vector", "statistics", "histogram"]
+
+def _normalize_result_types(result_types):
+    """
+    Returns the result types as the IDE writes them into a chart created from a
+    template: the known names, in a fixed order. (The IDE parses the template's
+    list into a bit mask, and formats the mask.)
+    """
+    names = (result_types or "").split(",")
+    return ",".join(t for t in _RESULT_TYPES if t in names)
 
 def get_chart_template_locations():
     """
@@ -150,7 +168,8 @@ def load_chart_template(properties_file):
     # parse XSWT pages for property default values
     properties = _collect_editable_properties(dialog_pages)
 
-    return ChartTemplate(id=id, name=name, type=type, icon=icon, script=script, dialog_pages=dialog_pages, properties=properties)
+    return ChartTemplate(id=id, name=name, type=type, icon=icon, script=script, dialog_pages=dialog_pages, properties=properties,
+                         result_types=resultTypes, description=description)
 
 # When creating a chart, the IDE initializes many plot properties using default values
 # from the PlotProperty class. Since we cannot access the Java class directly, here is
