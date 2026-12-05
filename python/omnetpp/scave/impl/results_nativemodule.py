@@ -35,19 +35,25 @@ def _load_files_into(rfm : sb.ResultFileManager, input_patterns : Union[str, Lis
     # load_flags = RFM::NEVER_RELOAD | (indexingAllowed ? RFM::ALLOW_INDEXING : RFM::ALLOW_LOADING_WITHOUT_INDEX) | RFM::SKIP_IF_LOCKED | (verbose ? RFM::VERBOSE : 0);
 
     for file_arg in input_patterns_unique:
-        files_to_load = []
-
-        if os.path.isdir(file_arg):
-            matching_files = glob.glob("*.sca", root_dir=file_arg, recursive=True)
-            matching_files += glob.glob("*.vec", root_dir=file_arg, recursive=True)
-            files_to_load = [os.path.join(file_arg, gr) for gr in matching_files]
-        else: # even if it does not look like a glob pattern, nonexistent files shouldn't cause an error
-            files_to_load = glob.glob(file_arg, recursive=True)
-
-        files_to_load.sort()  # sort to have a stable order: https://bugs.python.org/issue38764
-
-        for file_name in files_to_load:
+        for file_name in expand_input_pattern(file_arg):
             rfm.loadFile(file_name, file_name, load_flags)
+
+
+def expand_input_pattern(input_pattern : str) -> List[str]:
+    """
+    Returns the result files an input pattern stands for: the .sca and .vec
+    files in it if it is a directory, otherwise the files matching it as a
+    glob pattern (relative to the current directory), sorted.
+    """
+    if os.path.isdir(input_pattern):
+        matching_files = glob.glob("*.sca", root_dir=input_pattern, recursive=True)
+        matching_files += glob.glob("*.vec", root_dir=input_pattern, recursive=True)
+        files = [os.path.join(input_pattern, gr) for gr in matching_files]
+    else: # even if it does not look like a glob pattern, nonexistent files shouldn't cause an error
+        files = glob.glob(input_pattern, recursive=True)
+
+    files.sort()  # sort to have a stable order: https://bugs.python.org/issue38764
+    return files
 
 
 def set_inputs(input_patterns : Union[str, List[str]]) -> None:
