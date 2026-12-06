@@ -135,7 +135,7 @@ void SubmoduleItemUtil::setupFromDisplayString(SubmoduleItem *si, cModule *mod)
     }
 
     const char *textColor = dsa.getTagArg("t", 2, buffer);
-    auto color = parseColor(textColor, colors::BLUE);
+    auto color = parseColor(textColor);
 
     // have to be last, position and color cobble `buffer`
     const char *text = dsa.getTagArg("t", 0, buffer);
@@ -313,6 +313,7 @@ SubmoduleItem::SubmoduleItem(cModule *mod, GraphicsLayer *rangeLayer)
     nameItem = new OutlinedTextItem(this);
     queueItem = new OutlinedTextItem(this);
     textItem = new MultiLineOutlinedTextItem(this);
+    textItem->setTextPaletteRole(QPalette::Link);
 
     connect(this, SIGNAL(xChanged()), this, SLOT(onPositionChanged()));
     connect(this, SIGNAL(yChanged()), this, SLOT(onPositionChanged()));
@@ -503,7 +504,7 @@ void SubmoduleItem::setInfoText(const QString& text, TextPos pos, const QColor& 
         textColor = color;
 
         textItem->setText(text);
-        textItem->setBrush(color);
+        textItem->setBrush(color.isValid() ? QBrush(color) : QBrush());
         realignAnchoredItems();
     }
 }

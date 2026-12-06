@@ -303,7 +303,7 @@ int CompoundModuleItem::addText(const CompoundModuleItem::TextData& data)
     auto item = new OutlinedTextItem(this);
     item->setPos(data.position);
     item->setText(data.text);
-    item->setBrush(data.color);
+    item->setBrush(data.color.isValid() ? QBrush(data.color) : QBrush());
     item->setZValue(2);
 
     texts.append(data);
@@ -421,7 +421,7 @@ void CompoundModuleItemUtil::setupFromDisplayString(CompoundModuleItem *cmi, cMo
                          dsa.getTagArgAsDouble(tagName.c_str(), 0),
                          dsa.getTagArgAsDouble(tagName.c_str(), 1)),
                      dsa.getTagArg(tagName.c_str(), 2, buffer),
-                     parseColor(dsa.getTagArg(tagName.c_str(), 3, buffer), colors::BLACK));
+                     parseColor(dsa.getTagArg(tagName.c_str(), 3, buffer)));
 
         ++textIndex;
     }

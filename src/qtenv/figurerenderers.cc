@@ -1185,7 +1185,8 @@ void TextFigureRenderer::refreshVisual(const FigureRenderingArgs& args)
     textItem->setFont(qFont);
 
     cFigure::Color color = textFigure->getColor();
-    textItem->setBrush(QColor(color.red, color.green, color.blue));
+    bool useDefaultColor = !textFigure->hasExplicitColor() && color == cFigure::BLACK;
+    textItem->setBrush(useDefaultColor ? QBrush() : QBrush(QColor(color.red, color.green, color.blue)));
     textItem->setOpacity(textFigure->getOpacity());
     textItem->setHaloEnabled(textFigure->getHalo());
 

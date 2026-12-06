@@ -3253,7 +3253,9 @@ void cPathFigure::hashTo(cHasher& hasher) const
 void cAbstractTextFigure::copy(const cAbstractTextFigure& other)
 {
     setPosition(other.getPosition());
-    setColor(other.getColor());
+    if (other.hasExplicitColor() || !(color == other.getColor()))
+        setColor(other.getColor());
+    setFlag(FL_EXPLICIT_COLOR, other.hasExplicitColor());
     setOpacity(other.getOpacity());
     setHalo(getHalo());
     setFont(other.getFont());
@@ -3265,8 +3267,11 @@ cAbstractTextFigure& cAbstractTextFigure::operator=(const cAbstractTextFigure& o
 {
     if (this == &other)
         return *this;
+    bool explicitColorChanged = hasExplicitColor() != other.hasExplicitColor();
     cFigure::operator=(other);
     copy(other);
+    if (explicitColorChanged)
+        fireVisualChange();
     return *this;
 }
 
@@ -3343,8 +3348,9 @@ void cAbstractTextFigure::setAlignment(Alignment alignment)
 
 void cAbstractTextFigure::setColor(const Color& color)
 {
-    if (color == this->color)
+    if (color == this->color && hasExplicitColor())
         return;
+    setFlag(FL_EXPLICIT_COLOR, true);
     this->color = color;
     fireVisualChange();
 }

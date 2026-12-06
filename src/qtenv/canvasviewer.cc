@@ -35,6 +35,7 @@ CanvasViewer::CanvasViewer()
 
     setScene(new QGraphicsScene());
     scene()->addItem(figureLayer);
+    connect(getQtenv(), &Qtenv::paletteChanged, this, [this] { OutlinedTextItem::updateScenePalette(scene()); });
 
     setAlignment(Qt::AlignLeft | Qt::AlignTop);
 }

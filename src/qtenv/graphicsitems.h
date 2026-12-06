@@ -21,6 +21,7 @@
 #include <QtWidgets/QGraphicsObject>
 #include <QtWidgets/QGraphicsEffect>
 #include <QtGui/QFont>
+#include <QtGui/QPalette>
 #include <QtGui/QPen>
 #include <QtCore/QTimer>
 #include "qtenvdefs.h"
@@ -113,8 +114,13 @@ protected:
     QGraphicsSimpleTextItem *outlineItem; // never has a Brush
     QGraphicsSimpleTextItem *fillItem; // never has a Pen
 
+    QPen haloPen;
+    QBrush textBrush; // Qt::NoBrush selects the palette role
+    QPalette::ColorRole textPaletteRole = QPalette::Text;
     QBrush bgBrush;
     bool haloEnabled = true;
+
+    void updatePaletteColors(const QPalette& palette);
 
 public:
     OutlinedTextItem(QGraphicsItem *parent = nullptr);
@@ -129,14 +135,17 @@ public:
     void setFont(const QFont &font);
     QString text() const { return fillItem->text(); }
     void setText(const QString &text);
-    QPen pen() const { return outlineItem->pen(); }
+    QPen pen() const { return haloPen; }
     void setPen(const QPen &pen);
-    QBrush brush() const { return fillItem->brush(); }
+    QBrush brush() const { return textBrush; }
     void setBrush(const QBrush &brush);
+    QPalette::ColorRole getTextPaletteRole() const { return textPaletteRole; }
+    void setTextPaletteRole(QPalette::ColorRole role);
     QBrush backgroundBush() const { return bgBrush; }
     void setBackgroundBrush(const QBrush &brush);
     bool isHaloEnabled() const { return haloEnabled; }
     void setHaloEnabled(bool enabled);
+    static void updateScenePalette(QGraphicsScene *scene);
 };
 
 class QTENV_API MultiLineOutlinedTextItem : public QGraphicsItem {
@@ -168,6 +177,7 @@ public:
     void setFont(const QFont &font);
     void setPen(const QPen &pen);
     void setBrush(const QBrush &brush);
+    void setTextPaletteRole(QPalette::ColorRole role);
     void setBackgroundBrush(const QBrush &brush);
     void setHaloEnabled(bool enabled);
 };

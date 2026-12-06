@@ -76,6 +76,7 @@ ModuleCanvasViewer::ModuleCanvasViewer()
     bubbleLayer = new GraphicsLayer();
 
     moduleScene = new QGraphicsScene();
+    connect(getQtenv(), &Qtenv::paletteChanged, this, [this] { OutlinedTextItem::updateScenePalette(moduleScene); });
 
     // This avoids a crash inside Qt when traversing the tree.
     // The proper solution would be to pedantically call
