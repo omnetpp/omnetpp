@@ -199,7 +199,12 @@ void SubmoduleItem::updateNameItem()
     };
 
     nameItem->setText(nameLabel);
-    nameItem->setPos(-nameItem->textRect().width() / 2, shapeImageBoundingRect().height() / 2 + 2);
+    const QRectF label = nameItem->textRect();
+    const QRectF bounds = shapeImageBoundingRect();
+    // At the end of a thin horizontal bar, the label leaves the middle free for connections.
+    bool isHorizontalBar = shape == SHAPE_RECT && !imageItem && bounds.height() <= label.height()
+            && bounds.width() > 4 * std::max(bounds.height(), label.width());
+    nameItem->setPos(isHorizontalBar ? bounds.left() + 4 : -label.width() / 2, bounds.bottom() + 2);
 }
 
 void SubmoduleItem::realignAnchoredItems()
