@@ -140,6 +140,7 @@ class QTENV_API Qtenv : public QObject, public EnvirBase
    protected:
       QApplication *app = nullptr;
       MainWindow *mainWindow = nullptr;
+      bool darkIconTheme = false;
       std::string windowTitlePrefix;// contains "procId=.." when using parsim
 
       QEventLoop *pauseEventLoop = nullptr; // has to be a pointer so it's not constructed unnecessarily. always exists, only started/stopped as needed
@@ -303,6 +304,7 @@ class QTENV_API Qtenv : public QObject, public EnvirBase
 
   Q_SIGNALS:
       void fontChanged();
+      void paletteChanged();
       void objectDeletedSignal(cObject *object); // eh, name collisions
 
   public Q_SLOTS:
@@ -447,6 +449,8 @@ class QTENV_API Qtenv : public QObject, public EnvirBase
       void setTimeFont(QFont &font) {timeFont = font;}
 
       void updateQtFonts();
+      void notifyPaletteChanged();
+      bool isDarkIconTheme() const { return darkIconTheme; }
 
       void initFonts();
       void saveFonts();

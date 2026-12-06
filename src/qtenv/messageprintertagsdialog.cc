@@ -35,6 +35,7 @@ MessagePrinterTagsDialog::MessagePrinterTagsDialog(QWidget *parent, const QStrin
     ui(new Ui::messageprintertagsdialog)
 {
     ui->setupUi(this);
+    setWindowIcon(themedIcon(":/tools/winconfig"));
     setFont(getQtenv()->getBoldFont());
 
     //Q_ASSERT(rootModule);

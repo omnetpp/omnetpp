@@ -425,22 +425,22 @@ void Inspector::closeEvent(QCloseEvent *)
 void Inspector::addTopLevelToolBarActions(QToolBar *toolbar)
 {
     // general
-    goBackAction = toolbar->addAction(QIcon(":/tools/back"), "Back", this, SLOT(goBack()));
-    goForwardAction = toolbar->addAction(QIcon(":/tools/forward"), "Forward", this, SLOT(goForward()));
-    goUpAction = toolbar->addAction(QIcon(":/tools/parent"), "Go to parent module", this, SLOT(inspectParent()));
+    goBackAction = setThemedIcon(toolbar->addAction("Back", this, SLOT(goBack())), ":/tools/back");
+    goForwardAction = setThemedIcon(toolbar->addAction("Forward", this, SLOT(goForward())), ":/tools/forward");
+    goUpAction = setThemedIcon(toolbar->addAction("Go to parent module", this, SLOT(inspectParent())), ":/tools/parent");
     toolbar->addSeparator();
 
-    QAction *action = toolbar->addAction(QIcon(":/tools/inspectas"), "Inspect");
+    QAction *action = setThemedIcon(toolbar->addAction("Inspect"), ":/tools/inspectas");
     QToolButton* toolButton = dynamic_cast<QToolButton *>(toolbar->widgetForAction(action));
     toolButton->setMenu(inspectDropdownMenu);
     toolButton->setPopupMode(QToolButton::InstantPopup);
 
-    action = toolbar->addAction(QIcon(":/tools/copyptr"), "Copy name, type or pointer");
+    action = setThemedIcon(toolbar->addAction("Copy name, type or pointer"), ":/tools/copyptr");
     toolButton = dynamic_cast<QToolButton *>(toolbar->widgetForAction(action));
     toolButton->setMenu(copyDropdownMenu);
     toolButton->setPopupMode(QToolButton::InstantPopup);
 
-    toolbar->addAction(QIcon(":/tools/findobj"), "Find/inspect objects", this, SLOT(findObjectsWithin()))
+    setThemedIcon(toolbar->addAction("Find/inspect objects", this, SLOT(findObjectsWithin())), ":/tools/findobj")
             ->setShortcut((int)Qt::CTRL | Qt::Key_S);
 }
 

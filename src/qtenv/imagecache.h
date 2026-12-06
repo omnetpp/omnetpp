@@ -35,7 +35,7 @@ class QTENV_API ImageCache
 {
 private:
     std::unordered_map<std::string, QImage*> imagesWithSize;
-    std::unordered_map<const char *, QIcon*> objectIcons; // the keys are returned by getObjectIconName
+    std::unordered_map<std::string, QIcon*> objectIcons; // keyed by the themed resource path
 
     void doLoadImage(const QString& fileName, const std::string& imageName);
     void doLoadImages(const char *dir, const char *prefix = "");

@@ -103,9 +103,10 @@ GenericObjectInspector::GenericObjectInspector(QWidget *parent, bool isTopLevel,
         toolbar->addWidget(spacer);
     }
 
-    sortByNameAction = toolbar->addAction(QIcon(":/tools/sort"), "Sort by Name", [this]() {
+    sortByNameAction = toolbar->addAction("Sort by Name", [this]() {
         setSortByName(!sortByName);
     });
+    setThemedIcon(sortByNameAction, ":/tools/sort");
     sortByNameAction->setCheckable(true);
     sortByNameAction->setToolTip("Sort fields alphabetically (children are always unsorted)");
 
@@ -115,9 +116,9 @@ GenericObjectInspector::GenericObjectInspector(QWidget *parent, bool isTopLevel,
         addTopLevelToolBarActions(toolbar);
     }
     else {
-        goBackAction = toolbar->addAction(QIcon(":/tools/back"), "Back", this, SLOT(goBack()));
-        goForwardAction = toolbar->addAction(QIcon(":/tools/forward"), "Forward", this, SLOT(goForward()));
-        goUpAction = toolbar->addAction(QIcon(":/tools/parent"), "Go to parent", this, SLOT(inspectParent()));
+        goBackAction = setThemedIcon(toolbar->addAction("Back", this, SLOT(goBack())), ":/tools/back");
+        goForwardAction = setThemedIcon(toolbar->addAction("Forward", this, SLOT(goForward())), ":/tools/forward");
+        goUpAction = setThemedIcon(toolbar->addAction("Go to parent", this, SLOT(inspectParent())), ":/tools/parent");
     }
 
     toolbar->setAutoFillBackground(true);
@@ -202,7 +203,9 @@ GenericObjectInspector::GenericObjectInspector(QWidget *parent, bool isTopLevel,
         {Mode::DETAILS, DetailsMode::PACKET, ":/tools/treemode_packet", "Details/Packet: packet data fields only (Ctrl+D: cycle Details modes)"}
     }) {
         QToolButton *button = new QToolButton(subtreeModeOverlay);
-        button->setIcon(QIcon(info.icon));
+        auto updateIcon = [button, path = info.icon] { button->setIcon(themedIcon(path)); };
+        updateIcon();
+        connect(getQtenv(), &Qtenv::paletteChanged, button, updateIcon);
         button->setToolTip(info.tooltip);
         button->setIconSize(QSize(16, 16));
         button->setFixedSize(22, 22);
