@@ -59,7 +59,7 @@ public:
 protected:
     double zoomFactor = 1;
     QRectF area; // the whole inner region of the module, not including the border outline
-    QColor backgroundColor = colors::GREY82;
+    QColor backgroundColor = Qt::transparent;
     QColor outlineColor = colors::BLACK;
     double outlineWidth = 2;
     QImage *image = nullptr;
@@ -68,7 +68,7 @@ protected:
     int gridMinorNum = 0;
     QColor gridColor = colors::GREY;
 
-    QGraphicsRectItem *moduleRectangleItem; // That big grey thing in the back with black sides.
+    QGraphicsRectItem *moduleRectangleItem;
     QGraphicsPixmapItem *imageItem = nullptr; // not used in tiling mode
     // This rectangle is an intermediate item, it's only visible
     // in tiling mode, otherwise it's used to clip the pixmap item

@@ -651,6 +651,8 @@ void Qtenv::doRun()
     QPalette defaultFusionPalette = fusionStyle->standardPalette();
     delete fusionStyle;
 
+    // Let widgets with style sheets inherit palette changes from the application.
+    QApplication::setAttribute(Qt::AA_UseStyleSheetPropagationInWidgetStyles);
     app = new QApplication(argc, argv);
 
     globalPrefs = new QSettings(QDir::homePath() + "/.qtenvrc", QSettings::IniFormat);

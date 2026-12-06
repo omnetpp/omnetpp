@@ -41,7 +41,6 @@
 #include <QtWidgets/QGraphicsWidget>
 #include <QtGui/QMouseEvent>
 #include <QtCore/QDebug>
-#include <QtWidgets/QApplication>
 #include <QtGui/QAction>
 #include <QtWidgets/QRubberBand>
 #include <QtWidgets/QToolTip>
@@ -98,8 +97,6 @@ ModuleCanvasViewer::ModuleCanvasViewer()
     canvasRenderer = new CanvasRenderer();
     canvasRenderer->setLayer(figureLayer, nullptr, networkLayer);
 
-    // that beautiful green shade behind everything
-    setBackgroundBrush(colors::LIGHTGREEN);
     setAlignment(Qt::AlignLeft | Qt::AlignTop);
     setDragMode(ScrollHandDrag);
     // otherwise it would be a hand, that's why this is in mousePressEvent and mouseReleaseEvent too
@@ -518,7 +515,7 @@ void ModuleCanvasViewer::renderToPaintDevice(QPaintDevice &printer, const QRectF
     }
 
     painter.begin(&printer);
-    painter.fillRect(pageRect, backgroundBrush()); // green background
+    painter.fillRect(pageRect, viewport()->palette().base());
 
     QRect viewport = scene()->sceneRect().toAlignedRect();
     scene()->render(&painter, pageRect, viewport);

@@ -476,6 +476,20 @@ void MainWindow::updateSpeedSlider()
     slider->blockSignals(blocked);
 }
 
+void MainWindow::changeEvent(QEvent *event)
+{
+    QMainWindow::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange && !styleSheetRefreshPending) {
+        styleSheetRefreshPending = true;
+        // Qt resolves palette() references in cached stylesheet rules during polish.
+        QTimer::singleShot(0, this, [this] {
+            if (!styleSheet().isEmpty())
+                setStyleSheet(styleSheet());
+            styleSheetRefreshPending = false;
+        });
+    }
+}
+
 void MainWindow::closeEvent(QCloseEvent *event)
 {
     Qtenv::eState state = env->getSimulationState();

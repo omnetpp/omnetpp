@@ -365,7 +365,7 @@ void CompoundModuleItemUtil::setupFromDisplayString(CompoundModuleItem *cmi, cMo
     cmi->setZoomFactor(zoomFactor);
     cmi->setArea(border);
 
-    cmi->setBackgroundColor(parseColor(dsa.getTagArg("bgb", 2, buffer), parseColor("grey82")));
+    cmi->setBackgroundColor(parseColor(dsa.getTagArg("bgb", 2, buffer), Qt::transparent));
     cmi->setOutlineColor(parseColor(dsa.getTagArg("bgb", 3, buffer), colors::BLACK));
     cmi->setOutlineWidth(dsa.getTagArgAsDouble("bgb", 4, 2.0));
 

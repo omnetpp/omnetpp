@@ -36,8 +36,6 @@ CanvasViewer::CanvasViewer()
     setScene(new QGraphicsScene());
     scene()->addItem(figureLayer);
 
-    // that beautiful green shade behind everything
-    setBackgroundBrush(colors::LIGHTGREEN);
     setAlignment(Qt::AlignLeft | Qt::AlignTop);
 }
 
