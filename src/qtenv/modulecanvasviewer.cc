@@ -1113,7 +1113,24 @@ void ModuleCanvasViewer::refreshConnections()
         refreshConnections(object);
         for (cModule::SubmoduleIterator it(object); !it.end(); ++it)
             refreshConnections(*it);
+        updateSubmoduleLabelHalos();
         changedConnections.clear();
+    }
+}
+
+void ModuleCanvasViewer::updateSubmoduleLabelHalos()
+{
+    std::vector<const ConnectionItem *> connections;
+    for (const auto& entry : submoduleGraphicsItems) {
+        connections.clear();
+        for (cModule::GateIterator it(entry.first); !it.end(); ++it) {
+            cGate *gate = *it;
+            cGate *sourceGate = gate->getType() == cGate::INPUT ? gate->getPreviousGate() : gate;
+            auto connection = connectionGraphicsItems.find(sourceGate);
+            if (connection != connectionGraphicsItems.end())
+                connections.push_back(connection->second);
+        }
+        entry.second->updateLabelHalos(connections);
     }
 }
 
@@ -1203,6 +1220,8 @@ void ModuleCanvasViewer::refresh()
                         refreshConnection(otherDirection);
                 }
             }
+        if (!changedSubmodules.empty() || !changedConnections.empty())
+            updateSubmoduleLabelHalos();
     }
 
     compoundModuleChanged = false;
@@ -1255,6 +1274,7 @@ void ModuleCanvasViewer::setShowModuleNames(bool show)
         for (auto i : submoduleGraphicsItems) {
             i.second->setNameVisible(show);
         }
+        updateSubmoduleLabelHalos();
     }
 }
 
@@ -1264,6 +1284,7 @@ void ModuleCanvasViewer::setSubmoduleNameFormat(SubmoduleNameFormat format)
         submoduleNameFormat = format;
         for (auto i : submoduleGraphicsItems)
             i.second->setNameFormat(format);
+        updateSubmoduleLabelHalos();
     }
 }
 
@@ -1272,6 +1293,7 @@ void ModuleCanvasViewer::setDistributeConnectionArrows(bool distribute)
     if (distributeConnectionArrows != distribute) {
         distributeConnectionArrows = distribute;
         redrawModules();
+        updateSubmoduleLabelHalos();
     }
 }
 

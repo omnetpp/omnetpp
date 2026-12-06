@@ -181,6 +181,7 @@ CompoundModuleItem::CompoundModuleItem(QGraphicsItem *parent) :
     // grid lines will be at Z = 0
 
     nameLabelItem = new OutlinedTextItem(this);
+    nameLabelItem->setHaloEnabled(false);
     // just moving it off the left border outline
     nameLabelItem->setPos(area.topLeft() + QPointF(2, 2));
     nameLabelItem->setZValue(1);
@@ -301,6 +302,7 @@ void CompoundModuleItem::setNameLabelTooltip(const QString &text)
 int CompoundModuleItem::addText(const CompoundModuleItem::TextData& data)
 {
     auto item = new OutlinedTextItem(this);
+    item->setHaloEnabled(false);
     item->setPos(data.position);
     item->setText(data.text);
     item->setBrush(data.color.isValid() ? QBrush(data.color) : QBrush());

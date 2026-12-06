@@ -16,6 +16,8 @@
 
 #include "submoduleitem.h"
 
+#include <algorithm>
+#include "connectionitem.h"
 #include "qtenv.h"
 #include "qtutil.h"
 #include "graphicsitems.h"
@@ -314,6 +316,9 @@ SubmoduleItem::SubmoduleItem(cModule *mod, GraphicsLayer *rangeLayer)
     queueItem = new OutlinedTextItem(this);
     textItem = new MultiLineOutlinedTextItem(this);
     textItem->setTextPaletteRole(QPalette::Link);
+    nameItem->setHaloEnabled(false);
+    queueItem->setHaloEnabled(false);
+    textItem->setHaloEnabled(false);
 
     connect(this, SIGNAL(xChanged()), this, SLOT(onPositionChanged()));
     connect(this, SIGNAL(yChanged()), this, SLOT(onPositionChanged()));
@@ -507,6 +512,19 @@ void SubmoduleItem::setInfoText(const QString& text, TextPos pos, const QColor& 
         textItem->setBrush(color.isValid() ? QBrush(color) : QBrush());
         realignAnchoredItems();
     }
+}
+
+void SubmoduleItem::updateLabelHalos(const std::vector<const ConnectionItem *>& connections)
+{
+    auto updateHalo = [&connections](auto *item) {
+        const QRectF bounds = item->mapRectToScene(item->textRect());
+        bool crossesLine = item->isVisible() && !bounds.isEmpty()
+                && std::any_of(connections.begin(), connections.end(),
+                        [&bounds](const ConnectionItem *connection) { return connection->intersectsLine(bounds); });
+        item->setHaloEnabled(crossesLine);
+    };
+    updateHalo(nameItem);
+    updateHalo(textItem);
 }
 
 void SubmoduleItem::setRangeLayer(GraphicsLayer *layer)

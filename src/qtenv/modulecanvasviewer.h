@@ -133,6 +133,7 @@ private:
     void redrawEnclosingModule();
     void drawSubmodule(cModule *submod);
     void drawConnection(cGate *gate);
+    void updateSubmoduleLabelHalos();
 
     FigureRenderingHints makeFigureRenderingHints();
 

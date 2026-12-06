@@ -20,6 +20,7 @@
 #include <QtWidgets/QGraphicsColorizeEffect>
 #include <QtWidgets/QGraphicsObject>
 #include <QtWidgets/QAbstractGraphicsShapeItem>
+#include <vector>
 #include "qtenvdefs.h"
 
 namespace omnetpp {
@@ -32,6 +33,7 @@ namespace qtenv {
 class OutlinedTextItem;
 class MultiLineOutlinedTextItem;
 class GraphicsLayer;
+class ConnectionItem;
 
 class SubmoduleItem;
 class QTENV_API SubmoduleItemUtil {
@@ -153,6 +155,7 @@ public:
     void setNameVisible(bool visible);
     void setQueueText(const QString &queueText);
     void setInfoText(const QString &text, TextPos pos, const QColor &color);
+    void updateLabelHalos(const std::vector<const ConnectionItem *>& connections);
 
     void setRangeLayer(GraphicsLayer *layer);
 
