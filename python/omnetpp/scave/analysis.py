@@ -247,20 +247,55 @@ class Workspace:
             raise RuntimeError("Missing or invalid .project file in " + project_dir) from e
 
 
-    def find_enclosing_project(self, file=None):
+    def find_enclosing_project(self, file=None, required=True):
         """
-        Find the project name searching from the given directory (or the current
-        dir if not given) upwards. Project directories of the Eclipse-based IDE
-        can be recognized by having a `.project` file in them.
-        """
-        dir = Workspace.find_enclosing_project_location(file)
-        if not dir:
-            raise RuntimeError("Could not find enclosing project" + (f" for file '{file}'" if file else ""))
+        Returns the name of the project that contains the given directory (or
+        the current dir if not given). The project is, in this order:
 
-        name = self.get_project_name(dir)
-        if name:
-            self.project_locations[name] = dir
-        return name
+        1. a project whose location is known (given to the constructor, or
+           found earlier) and contains the directory;
+        2. the directory with a `.project` file that is found by searching from
+           the given directory upwards (this is how project directories of the
+           Eclipse-based IDE can be recognized); the name of the project is
+           read from that file;
+        3. the subdirectory of the workspace directory that contains the given
+           directory, as the IDE creates projects at
+           `<workspace_dir>/<projectname>` by default.
+
+        If both 1 and 2 find a project, the one deeper in the directory tree is
+        returned (a project may be nested in the directory of another one).
+        If no project is found, raises RuntimeError, or returns None if
+        `required=False`.
+        """
+        dir = os.path.abspath(file) if file else os.getcwd()
+
+        def is_within(location):
+            try:
+                return os.path.commonpath([dir, location]) == location
+            except ValueError: # e.g. on different drives
+                return False
+
+        known = [(os.path.abspath(location), name) for name, location in self.project_locations.items()]
+        known = [(location, name) for location, name in known if is_within(location)]
+        known_location, known_name = max(known, key=lambda p: len(p[0])) if known else (None, None)
+
+        project_dir = Workspace.find_enclosing_project_location(dir)
+        if known_location and (not project_dir or len(known_location) >= len(os.path.abspath(project_dir))):
+            return known_name
+        if project_dir:
+            name = self.get_project_name(project_dir)
+            if name:
+                self.project_locations[name] = project_dir
+            return name
+
+        if self.workspace_dir and dir != self.workspace_dir and is_within(self.workspace_dir):
+            name = os.path.relpath(dir, self.workspace_dir).split(os.sep)[0]
+            self.project_locations[name] = os.path.join(self.workspace_dir, name)
+            return name
+
+        if required:
+            raise RuntimeError("Could not find enclosing project" + (f" for file '{file}'" if file else ""))
+        return None
 
     def get_project_location(self, project_name):
         """
@@ -316,8 +351,12 @@ class Workspace:
     def get_referenced_projects(self, project_name):
         """
         Returns a list of projects that are referenced by the given project.
+        The references are in the `.project` file of the project; a project
+        without that file (one known only from its location) has none.
         """
         project_file = self.get_project_location(project_name) + "/.project"
+        if not os.path.isfile(project_file):
+            return []
         try:
             project_dom = minidom.parse(project_file)
             return [ref.firstChild.nodeValue for ref in project_dom.getElementsByTagName("project")]
@@ -538,8 +577,10 @@ class Analysis:
             os.chdir(wd)
             sys.path.insert(1, wd)
 
-            project = workspace.find_enclosing_project(wd)
-            refprojs = workspace.get_all_referenced_projects(project, True)
+            # The project is only needed for its Python modules (and those of
+            # the projects it references), so a chart can run without one.
+            project = workspace.find_enclosing_project(wd, required=False)
+            refprojs = workspace.get_all_referenced_projects(project, True) if project else []
 
             for rp in refprojs:
                 sys.path.insert(1, workspace.get_project_location(rp) + "/python")
@@ -550,7 +591,12 @@ class Analysis:
                     pass
                 context["print"] = noop
 
-            exec(chart.script, context)
+            try:
+                exec(chart.script, context)
+            except ImportError as e:
+                if project:
+                    raise
+                raise ImportError(f"{e} (note: the analysis file is not in an IDE project, so no 'python' directory of a project was searched for modules)") from e
             if show and not _show_called:
                 plt.show()
         except SystemExit as se:

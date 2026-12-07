@@ -178,7 +178,10 @@ def resolve_workspace(anf_file, args):
     if not workspace_dir:
         anf_dir = os.path.dirname(os.path.abspath(anf_file))
         workspace_dir = Workspace.find_workspace(anf_dir)
-    project_paths = dict([split_keyvalue(p, "in a -p option") for p in args.p]) if args.p else dict()
+    project_paths = {}
+    for p in args.p:
+        project, dir = split_keyvalue(p, "in a -p option")
+        project_paths[project.lstrip("/")] = os.path.abspath(dir) # the name may be written as in a workspace path: /project
     workspace = Workspace(workspace_dir, project_paths)
     return workspace
 

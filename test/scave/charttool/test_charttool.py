@@ -6,8 +6,10 @@ PATH) in the "work" directory, and checks its output and the files it writes.
 import os
 import sys
 import json
+from omnetpp.scave.analysis import Analysis
 import shutil
 import subprocess
+from omnetpp.scave.charttemplate import load_chart_templates
 
 failures = []
 
@@ -42,6 +44,41 @@ os.makedirs(WORK_DIR)
 #
 aloha_anf = os.path.join(RESULTFILES_DIR, "PureAlohaExperiment.anf")
 expect_error(charttool("info", aloha_anf, "0", "nonexistent"), 'String "nonexistent" does not occur', "a name substring that matches nothing, after one that matches")
+
+def script_chart(name, script):
+    chart = load_chart_templates()["barchart_mpl"].create_chart(name=name)
+    chart.script = script
+    return chart
+
+# running charts outside an IDE project (no .project file above the analysis file)
+import tempfile
+outside = os.path.realpath(tempfile.mkdtemp(prefix="charttool-test-"))
+check(not any(os.path.exists(os.path.join(d, ".project")) or os.path.exists(os.path.join(d, ".metadata")) for d in [outside, os.path.dirname(outside)]), "the temporary directory must be outside of projects and workspaces")
+os.makedirs(os.path.join(outside, "ws", "proj", "python"))
+os.makedirs(os.path.join(outside, "ws", "proj", "sub"))
+with open(os.path.join(outside, "ws", "proj", "python", "charttool_test_helper.py"), "w") as f:
+    f.write("VALUE = 'from the project'\n")
+plain_anf, proj_anf = os.path.join(outside, "plain.anf"), os.path.join(outside, "ws", "proj", "sub", "proj.anf")
+Analysis(items=[script_chart("Plain", "print('plain chart ran')\n")]).to_anf_file(plain_anf)
+Analysis(items=[script_chart("Importing", "import charttool_test_helper\nprint(charttool_test_helper.VALUE)\n")]).to_anf_file(proj_anf)
+r = expect_ok(charttool("run", plain_anf, "--no-show"), "run outside a project")
+check("plain chart ran" in r.stdout, f"run outside a project: {r.stdout!r}")
+# without a project, the module in the project's python directory is not found, and the error says why
+r = expect_error(charttool("run", proj_anf, "--no-show"), "No module named 'charttool_test_helper' (note: the analysis file is not in an IDE project", "run a chart that imports a project module, without a project")
+# the project of the analysis file can be given with -p (also as /proj), or follows from the workspace directory (-w)
+for args in [["-p", "proj=" + os.path.join(outside, "ws", "proj")], ["-p", "/proj=" + os.path.join(outside, "ws", "proj")], ["-w", os.path.join(outside, "ws")]]:
+    r = expect_ok(charttool("run", proj_anf, "--no-show", *args), f"run in a project given with {args[0]}")
+    check("from the project" in r.stdout, f"run in a project given with {args}: {r.stdout!r}")
+# a workspace is also found by its .metadata directory, and a project by its .project file
+os.makedirs(os.path.join(outside, "ws", ".metadata"))
+r = expect_ok(charttool("run", proj_anf, "--no-show"), "run in a workspace found by its .metadata directory")
+check("from the project" in r.stdout, f"run in a workspace found by its .metadata directory: {r.stdout!r}")
+os.rmdir(os.path.join(outside, "ws", ".metadata"))
+with open(os.path.join(outside, "ws", "proj", ".project"), "w") as f:
+    f.write("<projectDescription><name>othername</name></projectDescription>\n")
+r = expect_ok(charttool("run", proj_anf, "--no-show"), "run in a project found by its .project file")
+check("from the project" in r.stdout, f"run in a project found by its .project file: {r.stdout!r}")
+shutil.rmtree(outside)
 
 if failures:
     print(f"{len(failures)} check(s) failed")
