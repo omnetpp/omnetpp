@@ -240,6 +240,8 @@ def do_chart_running_command(args):
                 analysis.export_data(chart, anf_dir, workspace, enforce=False,
                                         format=args.format, target_folder=args.target_folder, filename=args.out_file,
                                         extra_props=props, suppress_print=args.suppress_print)
+        except BrokenPipeError:
+            raise # standard output was closed, not an error of the chart; see exit_on_closed_stdout()
         except Exception as e:
             print(f'\nError in chart "{chart.name}": {str(e)}', file=sys.stderr)
             if not isinstance(e, ChartScriptError) or args.debug:
@@ -259,6 +261,21 @@ COMMAND_HANDLERS = {
 
 COMMANDS = list(COMMAND_HANDLERS.keys())
 
+def exit_on_closed_stdout():
+    """
+    Exits quietly when the reader of standard output has gone away, e.g. "| head"
+    after it has read enough lines. Python ignores SIGPIPE, so writing to the
+    closed pipe raises BrokenPipeError instead of terminating the process, as it
+    would terminate a C program. That is not an error of the command: the reader
+    got the output it wanted. The exit code is that of a process killed by SIGPIPE
+    (128+13). Standard output is redirected to the null device first, so that
+    flushing it at interpreter shutdown does not fail again (see "Note on SIGPIPE"
+    in the documentation of Python's signal module).
+    """
+    devnull = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(devnull, sys.stdout.fileno())
+    sys.exit(141)
+
 def main():
     args = None
     try:
@@ -270,7 +287,10 @@ def main():
         logging.getLogger("omnetpp.scave").setLevel(args.log_level)
 
         COMMAND_HANDLERS[args.command](args)
+        sys.stdout.flush() # here, not at interpreter shutdown, so that a closed pipe is handled below
 
+    except BrokenPipeError:
+        exit_on_closed_stdout()
     except Exception as e:
         if args is None or not args.debug:
             print("Error: " + msg_from_chained_exception(e), file = sys.stderr)
