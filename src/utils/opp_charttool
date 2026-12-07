@@ -124,6 +124,15 @@ def parse_command_line():
 
     move_parser = subparsers.add_parser('move', parents=[edit_select_parser, edit_parser, destination_parser], help='Move the selected charts or folders into another folder, or before or after another item (--folder, --before or --after is required). Several items keep their order.', add_help=False, allow_abbrev=False)
 
+    check_parser = subparsers.add_parser('check', parents=[chart_select_parser, templates_path_parser, workspace_parser], help='Check the inputs and the selected or all charts without running them: how many result files the inputs match, and how many results the chart filters select; invalid filters and property values', add_help=False, allow_abbrev=False,
+        description='Checks the inputs and the selected charts (default: all) without running the chart scripts, and prints one line per finding. '
+                    'Errors: the chart cannot run, e.g. its filter is invalid, or an input cannot be resolved. '
+                    'Warnings: the chart probably shows nothing or not what was meant, e.g. its filter matches no results, or only results of a type the chart does not plot. '
+                    'Notes: worth knowing, but usually fine. '
+                    'Exit code: 1 if there are errors (with --strict, also if there are warnings), otherwise 0.')
+    check_parser.add_argument('--strict', default=False, action='store_true', help='Exit with code 1 on warnings too, not only on errors (e.g. for a test that notices charts that select no data)')
+    check_parser.add_argument('--json', default=False, action='store_true', help='Print the findings as JSON')
+
     # options of the commands that run charts
     common_parser = argparse.ArgumentParser(parents=[chart_select_parser, workspace_parser], add_help=False, allow_abbrev=False)
     common_parser.add_argument('-D', metavar='KEY=VALUE', dest='assignments', action='append', default=[], help='Pass a property value to the chart script, overriding that of the chart for this run (the analysis file is not changed); can be repeated')
@@ -980,6 +989,65 @@ def do_move_command(args):
                    folder_id=folder_id_of(analysis, item), before_id=before.id if before is not None else None)
     save_edited_analysis(analysis, args, report)
 
+# What opp_charttool appends to findings of the library: the options that help.
+CHECK_MESSAGE_SUFFIXES = {
+    "template_missing": ' (see -I); "set --update-from-template" cannot be used',
+}
+
+def finding_message(finding):
+    """Returns the message of a finding of Analysis.check_inputs() or check_chart(), with the options of opp_charttool that help where there are any."""
+    if finding.code == "unresolved_input":
+        return f"cannot resolve the workspace path, use -p or -w: {finding.detail}"
+    return finding.message + CHECK_MESSAGE_SUFFIXES.get(finding.code, "")
+
+def print_check_result(subject, result):
+    if result.summary:
+        print(f"{subject}: {result.summary}")
+    for finding in result.findings:
+        print(f"{subject}: {finding.level}: {finding_message(finding)}")
+
+def findings_to_json(result):
+    return [{ "level": finding.level, "message": finding_message(finding) } for finding in result.findings]
+
+def do_check_command(args):
+    anf_file, analysis, all_charts, selected_charts = load_and_select_charts(args)
+    templates = load_templates(args)
+    anf_dir = os.path.dirname(os.path.abspath(anf_file))
+    workspace = resolve_workspace(anf_file, args)
+    workspace.find_enclosing_project(anf_dir, required=False) # for the workspace paths in the inputs, as when running a chart
+
+    file_result = CheckResult()
+    if not analysis.inputs:
+        file_result.add("warning", "no_inputs", "the analysis has no inputs")
+    input_results = analysis.check_inputs(anf_dir, workspace)
+    chart_results = [(chart, *analysis.check_chart(chart, templates)) for chart in selected_charts]
+
+    all_results = [(anf_file, file_result)] + [(f'input "{pattern}"', r) for pattern, (r, _) in zip(analysis.inputs, input_results)] \
+                  + [(item_label(chart), r) for chart, r, _ in chart_results]
+    totals = { level: sum(1 for _, r in all_results for f in r.findings if f.level == level) for level in CheckResult.LEVELS }
+    # A chart that differs from its template may have been edited, or the template may have changed
+    # since: the two cannot be told apart, and the first is normal. So it is not a finding.
+    comparisons = { chart.id: compare_with_template(chart, templates) for chart in selected_charts }
+    differing = [chart for chart in selected_charts if False in comparisons[chart.id]]
+    if args.json:
+        print_json({
+            "file": anf_file,
+            "findings": findings_to_json(file_result),
+            "inputs": [{ "pattern": pattern, "files": n, "findings": findings_to_json(r) } for pattern, (r, n) in zip(analysis.inputs, input_results)],
+            "charts": [{ "id": chart.id, "name": chart.name, "template": chart.template,
+                         "script_matches_template": comparisons[chart.id][0], "pages_match_template": comparisons[chart.id][1],
+                         "counts": counts, "findings": findings_to_json(r) } for chart, r, counts in chart_results],
+            "errors": totals["error"], "warnings": totals["warning"], "notes": totals["note"],
+        })
+    else:
+        for subject, r in all_results:
+            print_check_result(subject, r)
+        if differing:
+            print(f'{len(differing)} chart(s) differ from their chart templates in script or dialog pages (edited, or the template has changed; see "show" and "set --update-from-template"): {", ".join(item_label(chart) for chart in differing)}')
+        print(f"{len(analysis.inputs)} input(s), {len(chart_results)} chart(s) checked: {totals['error']} error(s), {totals['warning']} warning(s), {totals['note']} note(s)")
+    if totals["error"] or (args.strict and totals["warning"]):
+        sys.exit(1)
+
 def item_to_json(analysis, item, all_charts):
     """Returns a dict that describes the chart or folder, for JSON output."""
     path = analysis.get_item_path(item)
@@ -1184,6 +1252,7 @@ COMMAND_HANDLERS = {
     "remove": do_remove_command,
     "mkfolder": do_mkfolder_command,
     "move": do_move_command,
+    "check": do_check_command,
 }
 
 COMMANDS = list(COMMAND_HANDLERS.keys())

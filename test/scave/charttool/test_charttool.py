@@ -457,6 +457,12 @@ r = expect_ok(charttool("show", "old.anf", "--id", f"{old1.id},{no_template.id}"
 check("    template: barchart_mpl (script differs, dialog pages differ)\n" in r.stdout and "    template: -\n" in r.stdout, f"show: the template line of a differing chart and of one without a template: {r.stdout}")
 shown = json.loads(expect_ok(charttool("show", "old.anf", "--id", f"{old1.id},{no_template.id}", "--json"), "show --json of a differing chart").stdout)
 check([(c["script_matches_template"], c["pages_match_template"]) for c in shown] == [(False, False), (None, None)], f"show --json: the template comparison: {shown}")
+r = charttool("check", "old.anf")
+check(f'2 chart(s) differ from their chart templates in script or dialog pages (edited, or the template has changed; see "show" and "set --update-from-template"): '
+      f'chart id={old1.id} "Old bar chart", chart id={old2.id} "Old line chart"\n' in r.stdout, f"check: the charts that differ from their templates: {r.stdout}")
+checked = json.loads(charttool("check", "old.anf", "--json").stdout)
+check([(c["script_matches_template"], c["pages_match_template"]) for c in checked["charts"]] == [(False, False), (False, False), (None, None)], f"check --json: the template comparison: {checked}")
+check(all("template" not in f["message"] for c in checked["charts"] for f in c["findings"]), f"check: differing from the template is not a finding: {checked}")
 # yaxis_unit is defined only by the template's current dialog pages, so it can be set together with the update
 expect_unchanged_on_error("old.anf", lambda: charttool("set", "old.anf", "--id", old1.id, "-D", "yaxis_unit=s"), "has no property 'yaxis_unit'", "set a property of an old chart")
 r = expect_ok(charttool("set", "old.anf", "--id", old1.id, "--update-from-template", "-D", "yaxis_unit=s"), "set --update-from-template")
@@ -468,6 +474,7 @@ check(chart.script == template.script and [(p.id, p.label, p.content) for p in c
 check(chart.properties["filter"] == "name =~ x" and chart.properties["title"] == "Mine" and chart.properties["yaxis_unit"] == "s", "set --update-from-template: properties")
 r = expect_ok(charttool("show", "old.anf", "--id", old1.id), "show of an updated chart")
 check("    template: barchart_mpl (script matches, dialog pages match)\n" in r.stdout, f"show: the template line of an updated chart: {r.stdout}")
+check(f'1 chart(s) differ from their chart templates' in charttool("check", "old.anf").stdout, "check: one differing chart left")
 r = expect_ok(charttool("set", "old.anf", "--id", f"{old1.id},{old2.id}", "--update-from-template", "--json"), "set --update-from-template of two charts")
 changes = json.loads(r.stdout)["changes"]
 check([(c["action"], c["id"], c.get("key")) for c in changes] == [("update_from_template", old1.id, None), ("update_from_template", old2.id, None),
@@ -586,6 +593,70 @@ expect_unchanged_on_error("tree.anf", lambda: charttool("move", "tree.anf", "--i
 expect_unchanged_on_error("tree.anf", lambda: charttool("mkfolder", "tree.anf", "X", "--after", "99999"), "no chart or folder with this ID", "mkfolder --after a missing ID")
 
 #
+# check
+#
+checked = make_fixture(os.path.join(WORK_DIR, "check.anf"))
+c1, f1, c2, f2, c3, c4 = ids_of(checked)
+
+def check_json(*args):
+    r = charttool("check", "check.anf", "--json", *args)
+    return r.returncode, json.loads(r.stdout)
+
+def chart_findings(result, id):
+    return [(f["level"], f["message"]) for chart in result["charts"] if chart["id"] == id for f in chart["findings"]]
+
+# the fixture: only "Nothing" has a problem, and a warning does not change the exit code
+r = expect_ok(charttool("check", "check.anf"), "check")
+check(r.stdout.startswith('input "../../../../samples/resultfiles/aloha/PureAlohaExperiment-*.sca": 42 result file(s)\n'), f"check: inputs: {r.stdout}")
+check(f'chart id={c1} "Utilization": the filter matches 42 scalars\n' in r.stdout, f"check: the matches of a chart: {r.stdout}")
+check(f'chart id={c3} "Nothing": warning: the filter matches no results\n' in r.stdout, f"check: a chart whose filter matches nothing: {r.stdout}")
+check(r.stdout.endswith("2 input(s), 4 chart(s) checked: 0 error(s), 1 warning(s), 0 note(s)\n"), f"check: summary: {r.stdout}")
+expect_error(charttool("check", "check.anf", "--strict"), "", "check --strict exits with 1 on a warning")
+check(charttool("check", "check.anf", "--id", c1, "--strict").returncode == 0, "check --strict without warnings")
+code, result = check_json("--id", f2)
+check(code == 0 and [c["id"] for c in result["charts"]] == [c3], f"check --id FOLDER checks the charts in it: {result['charts']}")
+check(result["inputs"][0] == {"pattern": "../../../../samples/resultfiles/aloha/PureAlohaExperiment-*.sca", "files": 42, "findings": []}, f"check --json: input: {result['inputs'][0]}")
+check(result["charts"][0]["counts"] == {"parameter": 0, "scalar": 0, "vector": 0, "statistics": 0, "histogram": 0}, f"check --json: counts: {result['charts'][0]}")
+check((result["errors"], result["warnings"], result["notes"]) == (0, 1, 0), f"check --json: totals: {result}")
+
+# filters
+expect_ok(charttool("set", "check.anf", "--id", c2, "-D", "filter=aa bb"), "set a filter with a syntax error")
+code, result = check_json("--id", c2)
+check(code == 1 and chart_findings(result, c2) == [("error", "invalid filter: Parse error in match expression: syntax error")], f"check: a syntax error in a filter is an error: {result}")
+expect_ok(charttool("set", "check.anf", "--id", c4, "-D", "filter=name =~ channelUtilization:last"), "set a scalar filter on a line chart")
+code, result = check_json("--id", c4)
+check(chart_findings(result, c4) == [("warning", "the filter matches no vectors, which this chart plots, only 42 scalars")], f"check: a filter that matches only results that the chart does not plot: {result}")
+expect_ok(charttool("set", "check.anf", "--id", c1, "-D", "filter=name =~ channelUtilization:last OR name =~ radioState:vector"), "set a filter that matches two types")
+r = expect_ok(charttool("check", "check.anf", "--id", c1), "check a filter that matches two types")
+check(f'chart id={c1} "Utilization": the filter matches 42 scalars\nchart id={c1} "Utilization": note: the filter also matches 20 vectors, which this chart does not plot\n' in r.stdout, f"check: matches of another type are a note: {r.stdout}")
+# fields of statistics are plotted as scalars with include_fields=true
+expect_ok(charttool("set", "check.anf", "--id", c1, "-D", "filter=name =~ collisionLength:histogram OR name =~ collisionLength:histogram:mean"), "set a filter for a histogram and its field")
+check(chart_findings(check_json("--id", c1)[1], c1) == [("warning", "the filter matches no scalars, which this chart plots, only 42 histograms")], "check: histograms on a bar chart")
+expect_ok(charttool("set", "check.anf", "--id", c1, "-D", "include_fields=true"), "set include_fields")
+code, result = check_json("--id", c1)
+check(chart_findings(result, c1) == [] and result["charts"][0]["counts"]["scalar"] == 42, f"check: the fields of statistics count as scalars with include_fields: {result}")
+
+# properties and templates
+expect_ok(charttool("set", "check.anf", "--id", c1, "-D", "legend_placement=right", "-D", "custom=1", "--no-check"), "set properties with --no-check")
+findings = chart_findings(check_json("--id", c1)[1], c1)
+check(("note", "property 'custom' is not defined by the chart's dialog pages, it cannot be edited in the IDE") in findings, f"check: an unknown property is a note: {findings}")
+check(len(findings) == 2 and findings[0][0] == "warning" and "'legend_placement' must be one of" in findings[0][1], f"check: an invalid property value is a warning: {findings}")
+with open(os.path.join(WORK_DIR, "check.anf"), encoding="utf-8") as f:
+    content = f.read()
+with open(os.path.join(WORK_DIR, "check.anf"), "w", encoding="utf-8") as f:
+    f.write(content.replace('template="linechart_mpl"', 'template="no_such_template"'))
+check(chart_findings(check_json("--id", c4)[1], c4)[0] == ("warning", "its chart template 'no_such_template' is not available (see -I); \"set --update-from-template\" cannot be used"), "check: a missing template")
+
+# inputs
+expect_ok(charttool("add", "check.anf", "--input", "nope/*.sca", "--input", "/nosuchproject/x.sca"), "add inputs that match nothing")
+code, result = check_json("--id", c3)
+check(code == 1 and result["inputs"][2] == {"pattern": "nope/*.sca", "files": 0, "findings": [{"level": "warning", "message": "matches no result files"}]}, f"check: an input that matches no files: {result['inputs'][2]}")
+check(result["inputs"][3]["files"] is None and result["inputs"][3]["findings"][0]["message"].startswith("cannot resolve the workspace path, use -p or -w"), f"check: a workspace path of an unknown project: {result['inputs'][3]}")
+expect_ok(charttool("new", "noinputs.anf"), "new without inputs")
+r = expect_ok(charttool("check", "noinputs.anf"), "check without inputs")
+check(r.stdout == "noinputs.anf: warning: the analysis has no inputs\n0 input(s), 0 chart(s) checked: 0 error(s), 1 warning(s), 0 note(s)\n", f"check: no inputs: {r.stdout!r}")
+
+#
 # closed standard output, as with "| head": a quiet exit with the code of SIGPIPE
 #
 def charttool_closed_stdout(*args):
@@ -623,6 +694,9 @@ r = expect_ok(charttool("run", "echo.anf", "--no-show", "-D", "extra=1", "-F", "
 check("First: 'two\\nlines' '1'" in r.stdout and "Second" not in r.stdout, f"run -F: {r.stdout!r}")
 expect_error(charttool("run", "echo.anf", "--no-show", "-D", "extra=1", "-D", "extra=2"), "assigned more than once", "run with a property assigned twice")
 check("extra" not in load("echo.anf").collect_charts()[0].properties, "run -D does not change the analysis file")
+# -p can be repeated, too
+r = charttool("check", "echo.anf", "-p", "a=.", "-p", "b=.", "0")
+check("1 chart(s) checked" in r.stdout and '"First"' in r.stdout, f"check with two -p options and a chart selector: {r.stdout!r} {r.stderr!r}")
 
 def script_chart(name, script):
     chart = load_chart_templates()["barchart_mpl"].create_chart(name=name)
@@ -698,6 +772,7 @@ check("    template: tpl_a (script matches, dialog pages match)\n" in expect_ok(
 with open(os.path.join(WORK_DIR, "tpl_a", "tpl_a.py"), "w") as f:
     f.write("print('changed')\n")
 check("    template: tpl_a (script differs, dialog pages match)\n" in expect_ok(charttool("show", "tpl.anf", "0", "-I", "tpl_a"), "show -I").stdout, "show -I: the template has changed")
+check("differ from their chart templates" not in charttool("check", "tpl.anf").stdout and "1 chart(s) differ from their chart templates" in charttool("check", "tpl.anf", "-I", "tpl_a").stdout, "check: the summary of differing charts needs the template")
 
 # running charts outside an IDE project (no .project file above the analysis file)
 import tempfile
