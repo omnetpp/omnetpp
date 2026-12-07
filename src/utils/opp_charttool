@@ -125,7 +125,8 @@ def parse_command_line():
 
     # options of the commands that run charts
     common_parser = argparse.ArgumentParser(parents=[chart_select_parser, workspace_parser], add_help=False, allow_abbrev=False)
-    common_parser.add_argument('-D', metavar='KEY=VALUE', dest='properties', type=str, action='append', default=[], help='Extra property to pass to the chart script, format: key=value; can be repeated')
+    common_parser.add_argument('-D', metavar='KEY=VALUE', dest='assignments', action='append', default=[], help='Pass a property value to the chart script, overriding that of the chart for this run (the analysis file is not changed); can be repeated')
+    common_parser.add_argument('-F', metavar='KEY=FILE', dest='file_assignments', action='append', default=[], help='Like -D, but the value is the content of a file ("-" for standard input); can be repeated')
     common_parser.add_argument('-s', dest="suppress_print", default=False, action='store_true', help='Suppress `print` from chart scripts')
 
     run_parser = subparsers.add_parser('run', help='Run a selected chart', parents=[common_parser], add_help=False, allow_abbrev=False)
@@ -1125,7 +1126,7 @@ def do_chart_running_command(args):
     anf_file, analysis, all_charts, selected_charts = load_and_select_charts(args)
     anf_dir = os.path.dirname(os.path.abspath(anf_file))
     workspace = resolve_workspace(anf_file, args)
-    props = dict([split_keyvalue(i, "in a -D option") for i in args.properties])
+    props = parse_assignments(args, InputReader())
 
     error_list = []
     for chart in selected_charts:

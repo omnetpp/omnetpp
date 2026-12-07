@@ -619,6 +619,10 @@ def echo_chart(name):
 Analysis(items=[echo_chart("First"), echo_chart("Second")]).to_anf_file(os.path.join(WORK_DIR, "echo.anf"))
 r = expect_ok(charttool("run", "echo.anf", "--no-show", "-D", "title=a b", "-D", "extra=1", "1"), "run -D with a chart selector after it")
 check("Second: 'a b' '1'" in r.stdout and "First" not in r.stdout, f"run -D with a chart selector after it: {r.stdout!r}")
+r = expect_ok(charttool("run", "echo.anf", "--no-show", "-D", "extra=1", "-F", "title=-", "0", input="two\nlines"), "run -F")
+check("First: 'two\\nlines' '1'" in r.stdout and "Second" not in r.stdout, f"run -F: {r.stdout!r}")
+expect_error(charttool("run", "echo.anf", "--no-show", "-D", "extra=1", "-D", "extra=2"), "assigned more than once", "run with a property assigned twice")
+check("extra" not in load("echo.anf").collect_charts()[0].properties, "run -D does not change the analysis file")
 
 def script_chart(name, script):
     chart = load_chart_templates()["barchart_mpl"].create_chart(name=name)
