@@ -16,6 +16,7 @@
 #ifndef __OMNETPP_CRESULTLISTENER_H
 #define __OMNETPP_CRESULTLISTENER_H
 
+#include <typeinfo>
 #include "simkerneldefs.h"
 #include "clistener.h"
 #include "cobject.h"
@@ -36,6 +37,7 @@ class SIM_API cResultListener : public cObject, public cIListener
         friend class cResultFilter;
     private:
         int delegatedCount = 0;
+        const std::type_info *lastOtherType = nullptr; // last received object type that is not a cITimestampedValue
     public:
         // simplified API that better supports chaining (needs to be public due to DemuxFilter)
         virtual void receiveSignal(cResultFilter *prev, simtime_t_cref t, bool b, cObject *details) = 0;
