@@ -1184,116 +1184,105 @@ afterwards.
 \subsubsection{Commands}
 \label{sec:ana-sim:charttool:commands}
 
-\ttt{opp\_charttool -h} lists the commands, and \ttt{opp\_charttool <command> -h}
-prints the options of a command.
+An analysis file contains inputs, charts and folders. The inputs are file name
+patterns that tell which result files to load, and the folders group the
+charts. The commands of \fprog{opp\_charttool} fall into four groups:
 
 \begin{itemize}
 
-\item \tbf{info}: Lists the inputs of the analysis file, and its charts and
-    folders with their indices, IDs and chart templates. This is the default
-    command: \ttt{opp\_charttool x.anf} is the same as
-    \ttt{opp\_charttool info x.anf}.
+\item \tbf{Looking into a file.} \ttt{info} lists the inputs, the charts and
+    the folders of an analysis file. \ttt{show} prints the details of a chart:
+    its properties, its script and its dialog pages. \ttt{templates} lists the
+    chart templates that charts can be created from, and describes the
+    properties of a template.
 
-\item \tbf{show}: Shows the details of the selected charts or folders: the
-    dialog pages of a chart, the properties whose values differ from the
-    defaults (all properties with \fopt{-{}-all-props}), the values of the
-    given properties (\fopt{-{}-prop}, can be repeated), the chart script (\fopt{-{}-script}), or the XSWT
-    content of a dialog page (\fopt{-{}-page}).
+\item \tbf{Running charts.} \ttt{run} shows the plots in Matplotlib windows,
+    \ttt{imageexport} saves them as image files, and \ttt{dataexport} saves
+    the data behind them as data files (for example, CSV). Native charts are
+    emulated with Matplotlib.
 
-\item \tbf{templates}: Lists the chart templates. With a template ID, it
-    describes the template: its description, and its properties with their
-    default values, their labels in the IDE, and the values they accept.
+\item \tbf{Checking.} \ttt{check} tells whether the inputs match any result
+    files and whether the charts select any data, without running the charts.
 
-\item \tbf{check}: Checks the inputs and the charts without running the chart
-    scripts (see below).
-
-\item \tbf{new}: Creates an analysis file with the given inputs.
-
-\item \tbf{add}: Adds a chart created from a chart template, like the
-    \textit{New Chart} function of the IDE. With \fopt{-{}-input}, it adds
-    input patterns instead.
-
-\item \tbf{set}: Changes the properties, the name, the script or the dialog
-    pages of charts, or the name of a folder. It also updates charts to the
-    current version of their chart templates. With \fopt{-{}-inputs}, it replaces the
-    inputs of the analysis file instead.
-
-\item \tbf{copy}, \tbf{remove}, \tbf{mkfolder}, \tbf{move}: Copy and remove
-    charts and folders, create folders, and move charts and folders into
-    another folder or to another position. \ttt{remove -{}-input} removes
-    input patterns.
-
-\item \tbf{run}, \tbf{imageexport}, \tbf{dataexport}: Run charts and show the
-    plots in Matplotlib windows, or export the plots as image files, or their data
-    as data files (for example, CSV). Native charts are emulated with
-    Matplotlib. With \fopt{-{}-json}, they print which charts ran without
-    error, and which files were exported.
+\item \tbf{Editing.} \ttt{new} creates an analysis file. \ttt{add}, \ttt{set}
+    and \ttt{remove} add, change and remove charts and inputs. \ttt{copy}
+    duplicates charts, and \ttt{mkfolder} and \ttt{move} arrange them into
+    folders.
 
 \end{itemize}
+
+\ttt{opp\_charttool -h} lists the commands, and
+\ttt{opp\_charttool <command> -h} prints the options of a command. Every
+command can also print its result as JSON, for use in scripts.
 
 \subsubsection{Selecting Charts}
 \label{sec:ana-sim:charttool:selection}
 
-Most commands operate on the charts selected on the command line. Charts can be
-selected by their indices (\ttt{0 3-5}, or with \fopt{-i}), and by substrings
-of their names (as plain arguments, or with \fopt{-n}), as \ttt{info} prints
-them. Charts and folders can also be selected by their IDs, with \fopt{-{}-id},
-or as plain arguments in the form that \ttt{info} prints them (\ttt{id=12}).
-Unlike indices, IDs do not change when other charts are added, removed or moved,
-so they are the reliable way to refer to a chart in a series of editing
-commands. For the commands that run or check charts, a selected folder stands
-for the charts in it.
+Most commands take the charts to work on as arguments after the name of the
+analysis file. A chart can be given by its index, by a part of its name, or by
+its ID (written as \ttt{id=12}); \ttt{info} prints all three. Indices change
+when charts are added, removed or moved, but IDs do not, so use IDs in a series
+of editing commands. Folders have IDs as well. Running, exporting or checking
+a folder means doing that with all charts in it.
 
-Without a selection, \ttt{info}, \ttt{check}, \ttt{run}, \ttt{imageexport} and
-\ttt{dataexport} operate on all charts. \ttt{show} and the editing commands
-need a selection. \fopt{-{}-all} selects all charts; every command accepts it.
+If no charts are given, the commands that run, export or check charts work on
+all charts of the file. The commands that change charts need them to be named.
+
+\subsubsection{Running and Exporting Charts}
+\label{sec:ana-sim:charttool:running}
+
+The following commands export all charts of an analysis file as PNG images,
+and the data of one chart as a CSV file:
+
+\begin{commandline}
+$ opp_charttool imageexport aloha.anf -f png -d figures --dpi 150
+$ opp_charttool dataexport aloha.anf Utilization -d data
+\end{commandline}
+
+Each chart is exported into a file named after the chart. The file format, the
+target directory, the file name, and the size and resolution of the images can
+be given as options. Such commands can be put into a makefile or a shell
+script, to regenerate the figures of a paper whenever the simulations are
+rerun.
+
+A chart property can be overridden for one run with \fopt{-D key=value},
+without changing the analysis file. This allows the same chart to be exported
+in several variants, for example with different filters or titles:
+
+\begin{commandline}
+$ opp_charttool imageexport aloha.anf Utilization -f pdf -o util-draft \
+      -D title='Utilization (draft)'
+\end{commandline}
+
+When a chart runs, it loads the result files that the inputs of the analysis
+file match. An input is normally relative to the directory of the analysis
+file. An input that starts with \ttt{/} is a workspace path of the IDE, which
+begins with a project name. \fprog{opp\_charttool} usually finds the directory
+of the project by itself; when it does not, the \fopt{-p} and \fopt{-w}
+options can tell where the project or the workspace is.
 
 \subsubsection{Editing Analysis Files}
 \label{sec:ana-sim:charttool:editing}
 
 The editing commands change the analysis file in place, or write the result
-into another file if \fopt{-o} is given (\ttt{-o -} writes it to the standard
-output, and the report of the changes to the standard error). They check all
-their arguments first, and write nothing if there is an error. They print each
-change they make. With \fopt{-{}-json}, they print the changes as JSON, which
-includes the IDs of the new charts and folders. With \fopt{-{}-dry-run}, they
-only check the arguments and report the changes they would make.
+into another file if \fopt{-o} is given. They print each change they make. If
+there is an error in any of the arguments, they change nothing. The example at
+the end of this section shows a session.
 
-Chart properties are set with \fopt{-D key=value}. \fopt{-F key=file} sets a
-property to the content of a file, or of the standard input if the file name is
-\ttt{-}. This is convenient for multi-line values, such as long filter
-expressions. The keys and values are checked against the configuration dialog
-of the chart: the key must be a property that the dialog edits, and the value
-must be one that the dialog can hold, for example \ttt{true} or \ttt{false} for
-a checkbox. \fopt{-{}-no-check} skips these checks, for properties that only the
-chart script uses. \ttt{set -{}-reset} sets a property back to its default value,
-and \ttt{set -{}-reset-all} all properties (except those assigned in the same
-command). \ttt{set -{}-unset} removes a property that the configuration dialog
-does not define, for example one left over from an older version of the chart
-template; \ttt{show} lists such properties separately.
+A chart is created from a chart template with \ttt{add}, and it is configured
+by setting its properties, with \fopt{-D key=value} options of \ttt{add} or
+\ttt{set}. The properties are those that the configuration dialog of the chart
+edits in the IDE, and the \ttt{templates} command lists them for each chart
+template. A property name that the dialog does not have is an error, and so is
+a value that the dialog could not hold (for example, anything but \ttt{true}
+or \ttt{false} for a checkbox). This way a mistyped name is reported, and not
+stored silently.
 
-A chart keeps the script and the dialog pages of the chart template it was
-created from, also when a later version of {\opp} changes the template.
-\ttt{set -{}-update-from-template} replaces them with those of the current
-template, and adds the properties that the new dialog pages define, with their
-default values. The values of the other properties are kept.
-
-\ttt{show} tells for each chart whether its script and its dialog pages are
-still the same as those of its chart template, and \ttt{check} lists the charts
-that differ. A chart may differ because it was edited, or because the template
-has changed since the chart was created; the two cases cannot be told apart, so
-a difference is not reported as a problem. Chart templates outside the built-in
-ones need to be given with the \fopt{-I} option for the comparison.
-
-The input patterns of an analysis file are relative to the directory of the
-analysis file. Patterns that start with \ttt{/} are workspace paths of the IDE,
-which begin with a project name. \fprog{opp\_charttool} finds the project
-directories with the help of the \ttt{.project} files and the workspace
-metadata; the \fopt{-p} and \fopt{-w} options can give them explicitly.
-The commands that add inputs (\ttt{new}, \ttt{add -{}-input} and
-\ttt{set -{}-inputs}) report how many result files each pattern matches. A
-pattern that matches no files is stored with a warning, because an analysis
-file may be written before the simulations are run.
+A chart contains a copy of the script and the dialog pages of its chart
+template, so it does not change when a later version of {\opp} changes the
+template. \ttt{show} tells whether the copy is still the same as the template,
+and \ttt{set -{}-update-from-template} replaces it with the current template.
+The property values of the chart are kept.
 
 \begin{note}
 Close the analysis file in the IDE before editing it with
@@ -1304,27 +1293,19 @@ changes on disk, and saving the file from the IDE overwrites the changes.
 \subsubsection{Checking Charts}
 \label{sec:ana-sim:charttool:check}
 
-The \ttt{check} command reports problems in the analysis file without running
-the chart scripts. It prints the number of result files that each input matches,
-and the number of results that the filter of each chart selects. It reports the
-problems it finds as errors, warnings and notes:
+A chart that runs without error may still be wrong: when its filter selects no
+results, it shows an empty plot. The \ttt{check} command finds such problems
+without running the charts. It prints the number of result
+files that each input matches, and the number of results that the filter of
+each chart selects. A problem that makes a chart fail is reported as an error
+(for example, a syntax error in the filter), and a problem that probably makes
+a chart show nothing is reported as a warning (for example, a filter that
+selects no results).
 
-\begin{itemize}
-\item Errors are problems that make the chart fail, such as a syntax error in
-    the filter expression, or an input that cannot be resolved.
-\item Warnings are problems that probably make the chart show nothing, or not
-    what was meant: an input that matches no result files, a filter that selects
-    no results, or one that selects only results of a type that the chart does
-    not plot (for example, only vectors for a bar chart). A property value that
-    the configuration dialog of the chart cannot hold is also a warning.
-\item Notes are worth knowing, but usually harmless. For example, the filter
-    also selects results that the chart does not plot.
-\end{itemize}
-
-The exit code is 1 if there are errors. With \fopt{-{}-strict}, warnings also
-make the exit code 1. This makes \ttt{check -{}-strict} useful in regression
-tests, for example to notice charts that select no data after a statistic was
-renamed.
+The exit code is 1 if there are errors, and with \fopt{-{}-strict}, also if
+there are warnings. This makes \ttt{check -{}-strict} useful in regression
+tests, for example to notice the charts that select no data after a statistic
+was renamed.
 
 \subsubsection{Example}
 \label{sec:ana-sim:charttool:example}
