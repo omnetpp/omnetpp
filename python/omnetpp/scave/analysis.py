@@ -169,6 +169,95 @@ class Chart:
         """
         return collect_property_info(self.dialog_pages)
 
+    def get_non_default_properties(self):
+        """
+        Returns the properties of the chart whose value differs from the default
+        in the chart's dialog pages, and those that the dialog pages do not define
+        (see `get_undefined_properties()`), as a dictionary. Push buttons (e.g.
+        "simplify") are left out: the IDE stores a value for them, but it means
+        nothing.
+        """
+        infos = self.get_property_info()
+        return { key: value for key, value in self.properties.items()
+                 if key not in infos or (infos[key].kind != "action" and not infos[key].is_default(value)) }
+
+    def get_undefined_properties(self):
+        """
+        Returns the keys of the properties of the chart that its dialog pages do
+        not define. Such a property has no default, label or type, and cannot be
+        edited in the IDE; it may be left over from an older version of the
+        chart's template, or be one that only the chart script uses.
+        """
+        infos = self.get_property_info()
+        return [key for key in self.properties if key not in infos]
+
+    def check_property_assignments(self, assignments):
+        """
+        Checks property values to be set in a chart (a dictionary) against the
+        dialog pages of the chart, which is what the IDE edits: a key must be a
+        property that the dialog pages define or the chart already has, and the
+        value must be one that the control of the property can hold (see
+        `PropertyInfo.validate()`). Raises `PropertyError` for the first one that
+        is not.
+        """
+        infos = self.get_property_info()
+        for key, value in assignments.items():
+            if key in infos:
+                try:
+                    infos[key].validate(value)
+                except ValueError as e:
+                    raise PropertyError(str(e), key, "invalid") from None
+            elif key not in self.properties:
+                raise PropertyError(f"the chart has no property '{key}', and its dialog pages do not define one", key, "undefined", infos.keys())
+
+    def get_default_property_values(self, keys=None, skip=()):
+        """
+        Returns the default values of properties of the chart, from its dialog
+        pages, as a dictionary; `self.properties.update()` with it resets them.
+
+        With `keys`, returns the defaults of those properties; raises
+        `PropertyError` if the dialog pages do not define one of them, as it has
+        no default then. Without `keys`, returns the defaults of all properties of
+        the chart whose value is not the default already, except those in `skip`.
+        Properties that the dialog pages do not define are left out (see
+        `get_undefined_properties()`), and so are push buttons, which have no
+        value to reset.
+        """
+        infos = self.get_property_info()
+        if keys is None:
+            return { key: info.default for key, info in infos.items()
+                     if key in self.properties and key not in skip and info.kind != "action" and not info.is_default(self.properties[key]) }
+        for key in keys:
+            if key not in infos:
+                raise PropertyError(f"property '{key}' has no default, the dialog pages of the chart do not define it", key, "no_default", infos.keys())
+        return { key: infos[key].default for key in keys }
+
+    def check_property_removal(self, keys, allow_defined=False):
+        """
+        Checks that the given properties can be removed from the chart: the chart
+        must have them, and unless `allow_defined` is set, its dialog pages must
+        not define them, because the chart script may fail without a property
+        that it expects (such a property can be reset instead, see
+        `get_default_property_values()`). Raises `PropertyError` for the first
+        one that cannot be removed.
+        """
+        infos = self.get_property_info()
+        for key in keys:
+            if key not in self.properties:
+                raise PropertyError(f"the chart has no property '{key}'", key, "missing", self.properties.keys())
+            if key in infos and not allow_defined:
+                raise PropertyError(f"property '{key}' is defined by the dialog pages of the chart, and the chart script may fail without it", key, "defined")
+
+    def add_missing_properties(self, defaults, skip=()):
+        """
+        Adds the properties in `defaults` (a dictionary) that the chart does not
+        have yet, except those whose keys are in `skip`. Returns the properties
+        added, as a dictionary.
+        """
+        added = { key: value for key, value in defaults.items() if key not in self.properties and key not in skip }
+        self.properties.update(added)
+        return added
+
     def __repr__(self):
         return f"Chart(type='{self.type}',name='{self.name}',id={self.id})"
 

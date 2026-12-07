@@ -21,6 +21,14 @@ def check(condition, message):
         failures.append(message)
         print("FAILED: " + message)
 
+def expect_property_error(action, problem, key, what):
+    try:
+        action()
+        check(False, f"{what}: no PropertyError")
+    except PropertyError as e:
+        check((e.problem, e.key) == (problem, key), f"{what}: got ({e.problem!r}, {e.key!r}): {e}")
+        return e
+
 templates = load_chart_templates()
 template = templates["linechart_mpl"]
 
@@ -32,6 +40,31 @@ chart.properties["leftover"] = "1"
 infos = chart.get_property_info()
 check(infos["yaxis_log"].is_default("false") and infos["yaxis_log"].is_default("") and not infos["yaxis_log"].is_default("true"), "is_default() of a checkbox")
 check(infos["title"].is_default("") and not infos["title"].is_default("T"), "is_default() of a text")
+check(chart.get_non_default_properties() == {"title": "T", "yaxis_log": "true", "leftover": "1"}, f"get_non_default_properties(): {chart.get_non_default_properties()}")
+check(chart.get_undefined_properties() == ["leftover"], "get_undefined_properties()")
+check(chart.add_missing_properties({"title": "x", "added": "2", "skipped": "3"}, skip=["skipped"]) == {"added": "2"} and chart.properties["title"] == "T"
+      and chart.properties["added"] == "2" and "skipped" not in chart.properties, "add_missing_properties()")
+del chart.properties["added"]
+
+#
+# setting, resetting and removing properties
+#
+chart.check_property_assignments({"title": "x", "yaxis_log": "false", "leftover": "anything"}) # no error: defined, or already there
+e = expect_property_error(lambda: chart.check_property_assignments({"titel": "x"}), "undefined", "titel", "an undefined property")
+check("title" in e.candidates, "an undefined property: candidates")
+expect_property_error(lambda: chart.check_property_assignments({"yaxis_log": "yes"}), "invalid", "yaxis_log", "an invalid value")
+
+check(chart.get_default_property_values(["title", "yaxis_log"]) == {"title": "", "yaxis_log": "false"}, "get_default_property_values() of keys")
+expect_property_error(lambda: chart.get_default_property_values(["leftover"]), "no_default", "leftover", "the default of an undefined property")
+check(chart.get_default_property_values() == {"title": "", "yaxis_log": "false"}, f"get_default_property_values() of all: {chart.get_default_property_values()}")
+check(chart.get_default_property_values(skip=["title"]) == {"yaxis_log": "false"}, "get_default_property_values(skip)")
+chart.properties.update(chart.get_default_property_values())
+check(chart.properties == dict(template.properties, leftover="1") and chart.get_default_property_values() == {}, "resetting all properties")
+
+chart.check_property_removal(["leftover"]) # no error
+expect_property_error(lambda: chart.check_property_removal(["nope"]), "missing", "nope", "removing a property that the chart does not have")
+expect_property_error(lambda: chart.check_property_removal(["title"]), "defined", "title", "removing a property that the dialog pages define")
+chart.check_property_removal(["title"], allow_defined=True) # no error
 
 #
 # check_dialog_page_content()
