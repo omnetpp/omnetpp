@@ -70,7 +70,7 @@ def parse_command_line():
     dataexport_parser.add_argument('-o', metavar='filename', dest='out_file', type=str, default=None, help='The filename to export as')
 
     templates_parser = subparsers.add_parser('templates', help='List available chart templates', parents=[root_parser], add_help=False, allow_abbrev=False)
-    templates_parser.add_argument('-I', metavar='templates_path', dest='templates_path', type=str, default=None, help='Colon-separated list of directories where chart templates are to be loaded from')
+    templates_parser.add_argument('-I', metavar='templates_path', dest='templates_path', action='append', default=[], help=f'A directory where chart templates are to be loaded from, in addition to the built-in ones; can be repeated. A list of directories separated by "{os.pathsep}" is also accepted.')
     templates_parser.add_argument('--properties', dest="print_properties", default=False, action='store_true', help='Print chart properties')
 
     argv = sys.argv[1:]
@@ -117,9 +117,9 @@ def parse_command_line():
 
 def do_templates_command(args):
     templates_path, print_properties, verbose = args.templates_path, args.print_properties, args.verbose
-    dirs = [os.path.abspath(dir) for dir in templates_path.split(":")] if templates_path else []
+    dirs = [os.path.abspath(dir) for path in templates_path for dir in path.split(os.pathsep) if dir]
     if verbose:
-        print("Loading from: " + ":".join(dirs + get_chart_template_locations()) + "\n")
+        print("Loading from: " + os.pathsep.join(dirs + get_chart_template_locations()) + "\n")
     templates = load_chart_templates(dirs)
     for id in sorted(templates.keys()):
         template = templates[id]
