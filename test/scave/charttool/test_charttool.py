@@ -102,6 +102,40 @@ r = charttool("dataexport", "fixture.anf", "--id", f1, "-d", "export")
 check(r.stdout.count("Exporting") == 2 and '"Collisions"' in r.stdout and '"Nothing"' in r.stdout, f"dataexport of a folder exports its charts: {r.stdout}")
 check(os.path.isfile(os.path.join(WORK_DIR, "export", "Collisions.csv")), "dataexport --id FOLDER: exported file")
 
+#
+# show
+#
+r = expect_ok(charttool("show", "fixture.anf", "--id", c1), "show")
+check(f'chart id={c1} "Utilization"\n    path: "Utilization"\n    index: 0\n    type: MATPLOTLIB\n    template: barchart_mpl (script matches, dialog pages match)\n' in r.stdout, f"show: header: {r.stdout}")
+check('    properties that differ from their defaults:\n        filter = "name =~ channelUtilization:last"\n        groups = "iaMean"\n        series = "numHosts"\n' == r.stdout[r.stdout.index("    properties"):], f"show: non-default properties: {r.stdout}")
+r = expect_ok(charttool("show", "fixture.anf", "--id", c1, "--all-props"), "show --all-props")
+check('        legend_placement = "upper right"' in r.stdout, "show --all-props")
+r = expect_ok(charttool("show", "fixture.anf", "--id", f1), "show FOLDER")
+check(f'folder id={f1} "Outer"\n    path: "Outer"\n    contents: chart id={c2} "Collisions", folder id={f2} "Inner"\n' == r.stdout, f"show FOLDER: {r.stdout}")
+r = expect_ok(charttool("show", "fixture.anf", "--id", c1, "--prop", "filter"), "show --prop")
+check(r.stdout == "name =~ channelUtilization:last\n", f"show --prop prints the raw value: {r.stdout!r}")
+r = expect_ok(charttool("show", "fixture.anf", "--id", c1, "--script"), "show --script")
+check(r.stdout == fixture.collect_charts()[0].script, "show --script prints the script exactly")
+r = expect_ok(charttool("show", "fixture.anf", "--id", f"{c1},{f2}", "--json"), "show --json")
+shown = json.loads(r.stdout)
+check(shown[0]["properties"] == {"filter": "name =~ channelUtilization:last", "groups": "iaMean", "series": "numHosts"} and shown[0]["result_types"] == "scalar", f"show --json: chart: {shown[0]}")
+check(shown[1]["kind"] == "folder" and shown[1]["items"] == [f'chart id={c3} "Nothing"'], f"show --json: folder: {shown[1]}")
+expect_error(charttool("show", "fixture.anf"), '"show" needs a selection', "show without a selection")
+# options cannot be abbreviated: "--all-p" must not mean "--all-props"
+r = charttool("show", "fixture.anf", "0", "--all-p")
+check(r.returncode == 2 and "unrecognized arguments: --all-p" in r.stderr, f"show --all-p: exit code {r.returncode}, stderr: {r.stderr}")
+# IDs as plain arguments, in the form that "info" prints them: id=ID; also for folders, and mixed with other selectors
+ids = [c.id for c in fixture.collect_charts()]
+folder_id = fixture.collect_folders()[0].id
+r = expect_ok(charttool("show", "fixture.anf", f"id={ids[1]}", "0", f"id={folder_id}", "--id", ids[2], "--json"), "show id=ID")
+check([e["id"] for e in json.loads(r.stdout)] == [ids[0], ids[2], ids[1], folder_id], f"show id=ID: {[e['id'] for e in json.loads(r.stdout)]}")
+expect_error(charttool("show", "fixture.anf", "id=99999"), "No chart or folder with ID 99999", "show id= with an unknown ID")
+expect_error(charttool("show", "fixture.anf", "id="), "an ID is expected after 'id='", "show id= without an ID")
+expect_error(charttool("show", "fixture.anf", "--all", f"id={ids[0]}"), "--all cannot be combined with other selectors", "show --all id=ID")
+# -i and -n can be repeated, and used together
+names = [c.name for c in fixture.collect_charts()]
+r = expect_ok(charttool("show", "fixture.anf", "-n", names[3], "-i", "0", "-n", names[2], "-i", "1", "--json"), "show with -i and -n repeated")
+check([e["id"] for e in json.loads(r.stdout)] == [ids[0], ids[1], ids[3], ids[2]], f"show with -i and -n repeated: {[e['id'] for e in json.loads(r.stdout)]}")
 # the general options (-g, -v, -l) are accepted before the command, too; also with the default command
 plain = expect_ok(charttool("info", "fixture.anf"), "info").stdout
 for args in [["-v", "info", "fixture.anf"], ["-g", "-l", "DEBUG", "info", "fixture.anf"], ["--log-level=INFO", "-v", "fixture.anf"], ["info", "fixture.anf", "-v", "-l", "ERROR"]]:
@@ -110,6 +144,51 @@ r = expect_ok(charttool("-v", "templates"), "-v templates")
 check(r.stdout.startswith("Loading from: ") and r.stdout == expect_ok(charttool("templates", "-v"), "templates -v").stdout, "-v before the command is the same as after it")
 r = charttool("-x", "info", "fixture.anf")
 check(r.returncode == 2 and "-x" in r.stderr, f"an unknown option before the command: exit code {r.returncode}, stderr: {r.stderr}")
+# an unknown command
+expect_error(charttool("sho", "fixture.anf"), "Unknown command 'sho'; did you mean 'show'? (see opp_charttool -h)", "an unknown command")
+expect_error(charttool("-v", "frobnicate"), "Unknown command 'frobnicate' (see opp_charttool -h)", "an unknown command after a general option")
+r = charttool("-h")
+check(r.returncode == 0 and "None" not in r.stdout and "imageexport" in r.stdout, f"-h: {r.stdout}")
+# --all is accepted by all commands that select charts
+r = expect_ok(charttool("show", "fixture.anf", "--all", "--json"), "show --all")
+check([e["id"] for e in json.loads(r.stdout)] == [c.id for c in fixture.collect_charts()], "show --all shows all charts")
+check(expect_ok(charttool("info", "fixture.anf", "--all"), "info --all").stdout == expect_ok(charttool("info", "fixture.anf"), "info").stdout, "info --all is the same as info")
+expect_error(charttool("show", "fixture.anf", "--all", "0"), "--all cannot be combined with other selectors", "show --all with a selector")
+expect_error(charttool("info", "fixture.anf", "--all", "--id", fixture.collect_charts()[0].id), "--all cannot be combined with other selectors", "info --all --id")
+expect_error(charttool("show", "fixture.anf", "0", "1", "--script"), "--script needs exactly one chart", "show --script with two charts")
+expect_error(charttool("show", "fixture.anf", "0", "--prop", "filtr"), "did you mean 'filter'", "show --prop with a mistyped key")
+# properties that the dialog pages do not define are listed apart: they have no default to differ from
+undef_chart = load_chart_templates()["barchart_mpl"].create_chart(name="Undef", props={"title": "T"})
+undef_chart.properties["leftover"] = "false"
+Analysis(items=[undef_chart]).to_anf_file(os.path.join(WORK_DIR, "undef.anf"))
+r = expect_ok(charttool("show", "undef.anf", "0"), "show a chart with an undefined property")
+check(r.stdout.endswith('    properties that differ from their defaults:\n        title = "T"\n    properties that the dialog pages do not define:\n        leftover = "false"\n'), f"show a chart with an undefined property: {r.stdout!r}")
+r = expect_ok(charttool("show", "undef.anf", "0", "--all-props"), "show --all-props with an undefined property")
+check(r.stdout.endswith('    properties that the dialog pages do not define:\n        leftover = "false"\n') and r.stdout.count("leftover") == 1, f"show --all-props with an undefined property: {r.stdout[-300:]!r}")
+entry = json.loads(expect_ok(charttool("show", "undef.anf", "0", "--json"), "show --json with an undefined property").stdout)[0]
+check(entry["properties"] == {"title": "T", "leftover": "false"} and entry["undefined_properties"] == ["leftover"], f"show --json with an undefined property: {entry}")
+
+# several --prop options: "KEY = VALUE" lines, in the order given
+r = expect_ok(charttool("show", "fixture.anf", "0", "--prop", "title", "--prop", "filter"), "show with two --prop options")
+chart0 = fixture.collect_charts()[0]
+check(r.stdout == f'title = {json.dumps(chart0.properties["title"])}\nfilter = {json.dumps(chart0.properties["filter"])}\n', f"show with two --prop options: {r.stdout!r}")
+r = expect_ok(charttool("show", "fixture.anf", "0", "--prop", "title", "--prop", "filter", "--json"), "show with two --prop options, --json")
+check(json.loads(r.stdout)[0]["properties"] == {"title": chart0.properties["title"], "filter": chart0.properties["filter"]}, f"show with two --prop options, --json: {r.stdout}")
+expect_error(charttool("show", "fixture.anf", "0", "--prop", "title", "--prop", "filtr"), "did you mean 'filter'", "show with two --prop options, one mistyped")
+# dialog pages
+barchart_template = load_chart_templates()["barchart_mpl"]
+r = expect_ok(charttool("show", "fixture.anf", "--id", c1), "show")
+check('    dialog pages: INPUT "Input", BARS "Bars", CONFINT "Confidence Interval", PLOT "Plot", ' in r.stdout, f"show lists the dialog pages: {r.stdout}")
+r = expect_ok(charttool("show", "fixture.anf", "--id", c1, "--page", "PLOT"), "show --page")
+check(r.stdout == [p for p in barchart_template.dialog_pages if p.id == "PLOT"][0].content, "show --page prints the content exactly")
+check(expect_ok(charttool("show", "fixture.anf", "--id", c1, "--page", "plot"), "show --page in lowercase").stdout == r.stdout, "show --page: the ID is case insensitive")
+r = expect_ok(charttool("show", "fixture.anf", "--id", c1, "--page", "PLOT", "--json"), "show --page --json")
+entry = json.loads(r.stdout)[0]
+check(entry["dialog_pages"][0] == {"id": "INPUT", "label": "Input"} and entry["page"]["id"] == "PLOT" and entry["page"]["label"] == "Plot", f"show --page --json: {entry['dialog_pages']}, {entry.get('page', {}).get('id')}")
+expect_error(charttool("show", "fixture.anf", "--id", c1, "--page", "PLT"), "has no dialog page 'PLT'; its dialog pages: INPUT \"Input\",", "show --page of a missing page")
+expect_error(charttool("show", "fixture.anf", "--id", c1, "--page", "PLOT", "--script"), "--script and --page cannot be used together", "show --page --script")
+expect_error(charttool("show", "fixture.anf", "--id", f1, "--page", "PLOT"), "--page needs exactly one chart", "show --page of a folder")
+# the values the IDE stores for an untouched checkbox ("false" instead of "") and for a push button are defaults
 
 #
 # templates
@@ -187,6 +266,13 @@ check({"tpl_a", "tpl_b"} & template_ids() == set(), "templates without -I")
 check({"tpl_a", "tpl_b"} & template_ids("-I", "tpl_a") == {"tpl_a"}, "templates -I")
 check({"tpl_a", "tpl_b"} <= template_ids("-I", "tpl_a", "-I", "tpl_b"), "templates with two -I options")
 check({"tpl_a", "tpl_b"} <= template_ids("-I", "tpl_a" + os.pathsep + "tpl_b"), "templates with a list of directories in one -I")
+# show takes -I too, to compare a chart with a template of the user
+Analysis(items=[load_chart_templates([os.path.join(WORK_DIR, "tpl_a")])["tpl_a"].create_chart(name="Mine")]).to_anf_file(os.path.join(WORK_DIR, "tpl.anf"))
+check("    template: tpl_a (not available, see -I)\n" in expect_ok(charttool("show", "tpl.anf", "0"), "show without -I").stdout, "show: a template that is not available")
+check("    template: tpl_a (script matches, dialog pages match)\n" in expect_ok(charttool("show", "tpl.anf", "0", "-I", "tpl_a"), "show -I").stdout, "show -I")
+with open(os.path.join(WORK_DIR, "tpl_a", "tpl_a.py"), "w") as f:
+    f.write("print('changed')\n")
+check("    template: tpl_a (script differs, dialog pages match)\n" in expect_ok(charttool("show", "tpl.anf", "0", "-I", "tpl_a"), "show -I").stdout, "show -I: the template has changed")
 
 # running charts outside an IDE project (no .project file above the analysis file)
 import tempfile

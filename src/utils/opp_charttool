@@ -41,10 +41,21 @@ def parse_command_line():
     chart_select_parser.add_argument('-i', metavar='INDICES', type=str, action='append', default=[], help='Selects charts with the given indices, example: 1,3,6-10 (see "info" command); can be repeated')
     chart_select_parser.add_argument('-n', metavar='SUBSTRING', type=str, action='append', default=[], help='Select charts that have the given substring in their names/paths; can be repeated')
     chart_select_parser.add_argument('--id', metavar='ID[,ID...]', dest='ids', action='append', default=[], help='Selects charts or folders by ID (see "info" command); can be repeated. IDs do not change when other items are added or removed, unlike indices.')
+    chart_select_parser.add_argument('--all', dest='select_all', default=False, action='store_true', help='Select all charts. The editing commands and "show" need it, because they do not default to all charts; in the other commands it is the default.')
     chart_select_parser.add_argument('charts', metavar='SELECTOR', type=str, nargs="*", default="", help='Select charts to operate on. Accepts any number of index ranges (like -i), name/path substrings (like -n), and IDs written as id=ID (like --id; the form that "info" prints).')
 
     info_parser = subparsers.add_parser('info', parents=[chart_select_parser], help='(default) Info about the analysis file: inputs, and charts and folders with their indices and IDs', add_help=False, allow_abbrev=False)
     info_parser.add_argument('--json', default=False, action='store_true', help='Print the information as JSON')
+
+    templates_path_parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    templates_path_parser.add_argument('-I', metavar='DIR', dest='templates_path', action='append', default=[], help=f'A directory where chart templates are to be loaded from, in addition to the built-in ones; can be repeated. A list of directories separated by "{os.pathsep}" is also accepted.')
+
+    show_parser = subparsers.add_parser('show', parents=[chart_select_parser, templates_path_parser], help='Show the details of the selected charts or folders (a selection is required). For a chart, this includes whether its script and dialog pages are still the same as those of its chart template.', add_help=False, allow_abbrev=False)
+    show_parser.add_argument('--all-props', dest='all_props', default=False, action='store_true', help='Show all properties, not only those that differ from their defaults')
+    show_parser.add_argument('--script', dest='show_script', default=False, action='store_true', help='Print only the chart script (one chart only)')
+    show_parser.add_argument('--prop', metavar='KEY', dest='props', action='append', default=[], help='Print only the value of the property KEY (one chart only). Can be repeated: several properties are printed as "KEY = VALUE" lines, with the values quoted as in the property list.')
+    show_parser.add_argument('--page', metavar='ID', dest='page', type=str, default=None, help='Print only the XSWT content of the dialog page ID (one chart only). "show" lists the dialog pages of a chart.')
+    show_parser.add_argument('--json', default=False, action='store_true', help='Print the information as JSON')
 
     common_parser = argparse.ArgumentParser(parents=[chart_select_parser], add_help=False, allow_abbrev=False)
     common_parser.add_argument('-p', metavar='PROJECT=DIR', type=str, action='append', default=[], help='Adds a workspace path to filesystem directory mapping (format: "/project=."); can be repeated')
@@ -69,8 +80,7 @@ def parse_command_line():
     dataexport_parser.add_argument('-d', metavar='DIR', dest='target_folder', type=str, default=None, help='The directory to export into')
     dataexport_parser.add_argument('-o', metavar='FILE', dest='out_file', type=str, default=None, help='The filename to export as')
 
-    templates_parser = subparsers.add_parser('templates', help='List available chart templates, or describe one with its properties', parents=[root_parser], add_help=False, allow_abbrev=False)
-    templates_parser.add_argument('-I', metavar='DIR', dest='templates_path', action='append', default=[], help=f'A directory where chart templates are to be loaded from, in addition to the built-in ones; can be repeated. A list of directories separated by "{os.pathsep}" is also accepted.')
+    templates_parser = subparsers.add_parser('templates', help='List available chart templates, or describe one with its properties', parents=[root_parser, templates_path_parser], add_help=False, allow_abbrev=False)
     templates_parser.add_argument('template_id', metavar='TEMPLATE_ID', type=str, nargs='?', default=None, help='Describe this chart template: its description, and each property with its default value, label, and the values it accepts')
     templates_parser.add_argument('--properties', dest="print_properties", default=False, action='store_true', help='When listing templates, also print the properties of each with their default values, as a compact overview. For the labels and the accepted values of the properties, see "templates TEMPLATE_ID" (where this option has no effect).')
     templates_parser.add_argument('--json', default=False, action='store_true', help='Print the information as JSON')
@@ -248,7 +258,7 @@ def do_info_command(args):
     all_charts = analysis.collect_charts()
     all_items = analysis.collect_items()
     selected_items = select_items(args, analysis, all_charts)
-    is_all = not selected_items
+    is_all = not selected_items or args.select_all # --all is the default here: all charts, with the folders
     if is_all:
         selected_items = all_items
     listed_items = [item for item in all_items if item in selected_items] # in document order
@@ -278,9 +288,131 @@ def do_info_command(args):
         else:
             print(f'\t-\tid={item.id}\tFOLDER\t-\t"{path}"')
 
+def compare_with_template(chart, templates):
+    """
+    Returns whether the script, and whether the dialog pages of the chart are the same as those of
+    its chart template, as a pair; (None, None) if the chart has no template or it is not among `templates`.
+    """
+    template = templates.get(chart.template) if chart.template else None
+    if template is None:
+        return None, None
+    return template.script_matches(chart), template.dialog_pages_match(chart)
+
+def format_template_comparison(chart, templates):
+    """Returns what "show" prints after the template of a chart."""
+    if not chart.template:
+        return ""
+    script_matches, pages_match = compare_with_template(chart, templates)
+    if script_matches is None:
+        return " (not available, see -I)"
+    return f" (script {'matches' if script_matches else 'differs'}, dialog pages {'match' if pages_match else 'differ'})"
+
+def do_show_command(args):
+    anf_file = args.anf_file[0]
+    analysis = load_anf_file(anf_file)
+    all_charts = analysis.collect_charts()
+    items = select_items(args, analysis, all_charts)
+    if not items:
+        raise ValueError('"show" needs a selection: chart indices, name substrings, --id, or --all')
+    single_options = [option for option, given in [("--script", args.show_script), ("--prop", bool(args.props)), ("--page", args.page is not None)] if given]
+    page = None
+    if single_options:
+        if len(single_options) > 1:
+            raise ValueError(f"{' and '.join(single_options)} cannot be used together")
+        require_single_item(items, single_options[0], chart_only=True)
+        chart = items[0]
+        for key in args.props:
+            if key not in chart.properties:
+                raise LookupError(f"{item_label(chart)} has no property '{key}'{did_you_mean(key, chart.properties.keys())}")
+        if args.page is not None:
+            page = find_dialog_page(chart, args.page)
+        if not args.json:
+            if args.show_script:
+                sys.stdout.write(chart.script)
+            elif page is not None:
+                sys.stdout.write(page.content)
+            elif len(args.props) == 1:
+                print(chart.properties[args.props[0]]) # the bare value, e.g. for $(...) in the shell
+            else:
+                for key in dict.fromkeys(args.props):
+                    print(f'{key} = {json.dumps(chart.properties[key], ensure_ascii=False)}')
+            return
+
+    templates = load_templates(args)
+    if args.json:
+        result = []
+        for item in items:
+            entry = item_to_json(analysis, item, all_charts)
+            if isinstance(item, Chart):
+                entry["script_matches_template"], entry["pages_match_template"] = compare_with_template(item, templates)
+                entry["result_types"] = item.result_types
+                entry["created_with"] = item.created_with
+                entry["dialog_pages"] = [{ "id": p.id, "label": p.label } for p in item.dialog_pages]
+                if args.props:
+                    entry["properties"] = { key: item.properties[key] for key in args.props }
+                else:
+                    entry["properties"] = item.properties if args.all_props else item.get_non_default_properties()
+                    entry["properties_shown"] = "all" if args.all_props else "non-default"
+                    entry["undefined_properties"] = item.get_undefined_properties()
+                if args.show_script:
+                    entry["script"] = item.script
+                if page is not None:
+                    entry["page"] = { "id": page.id, "label": page.label, "content": page.content }
+            else:
+                entry["items"] = [item_label(child) for child in item.items]
+            result.append(entry)
+        print_json(result)
+        return
+
+    for i, item in enumerate(items):
+        if i > 0:
+            print()
+        print(item_label(item))
+        print(f'    path: "{analysis.get_item_path_as_string(item)}"')
+        if isinstance(item, Folder):
+            print(f'    contents: {", ".join(item_label(child) for child in item.items) or "(empty)"}')
+            continue
+        print(f'    index: {all_charts.index(item)}')
+        print(f'    type: {item.type}')
+        print(f'    template: {item.template or "-"}{format_template_comparison(item, templates)}')
+        print(f'    result types: {item.result_types or "-"}')
+        print(f'    created with: {item.created_with or "-"}')
+        print(f'    dialog pages: {format_dialog_pages(item) or "-"}')
+        # those that the dialog pages do not define have no default to differ from: they are listed apart
+        undefined = item.get_undefined_properties()
+        properties = item.properties if args.all_props else item.get_non_default_properties()
+        properties = { key: value for key, value in properties.items() if key not in undefined }
+        if args.all_props:
+            print("    properties:")
+        elif properties:
+            print("    properties that differ from their defaults:")
+        else:
+            print("    properties: all have their default values")
+        for key, value in properties.items():
+            print(f'        {key} = {json.dumps(value, ensure_ascii=False)}')
+        if undefined:
+            print("    properties that the dialog pages do not define:")
+            for key in undefined:
+                print(f'        {key} = {json.dumps(item.properties[key], ensure_ascii=False)}')
+
+def format_dialog_pages(chart):
+    """E.g. 'INPUT "Input", PLOT "Plot"': the IDs and labels of the dialog pages."""
+    return ", ".join(f'{p.id} "{p.label}"' for p in chart.dialog_pages)
+
+def find_dialog_page(chart, id):
+    """Returns the dialog page of the chart with the given ID; the ID is case insensitive if that is unambiguous."""
+    pages = [p for p in chart.dialog_pages if p.id == id] or [p for p in chart.dialog_pages if p.id.lower() == id.lower()]
+    if len(pages) != 1:
+        raise LookupError(f"{item_label(chart)} has no dialog page '{id}'; its dialog pages: {format_dialog_pages(chart) or 'none'}")
+    return pages[0]
+
 def item_label(item):
     """Returns a short description of a chart or folder for messages, e.g. 'chart id=17 "Throughput"'."""
     return f'{"chart" if isinstance(item, Chart) else "folder"} id={item.id} "{item.name}"'
+
+def require_single_item(items, option, chart_only=False):
+    if len(items) != 1 or (chart_only and not isinstance(items[0], Chart)):
+        raise ValueError(f"{option} needs exactly one {'chart' if chart_only else 'chart or folder'} selected, got: {', '.join(item_label(item) for item in items)}")
 
 def item_to_json(analysis, item, all_charts):
     """Returns a dict that describes the chart or folder, for JSON output."""
@@ -328,7 +460,8 @@ def select_items(args, analysis, all_charts):
     Returns the charts and folders selected by the command line arguments,
     without duplicates: those selected by index and by name first, then those
     selected by ID (--id, or "id=N" as a plain argument). Returns an empty
-    list if there are no selectors; the caller decides what that means.
+    list if there are no selectors; the caller decides what that means. --all
+    selects all charts (not the folders).
     """
     selected_items = select_charts(args, analysis, all_charts, select_all_if_none=False)
     ids = [id.strip() for ids in args.ids for id in ids.split(",") if id.strip()]
@@ -337,6 +470,10 @@ def select_items(args, analysis, all_charts):
             if not selector[3:].strip():
                 raise ValueError(f"Invalid selector '{selector}': an ID is expected after 'id='")
             ids.append(selector[3:].strip())
+    if args.select_all:
+        if selected_items or ids:
+            raise ValueError("--all cannot be combined with other selectors")
+        return list(all_charts)
     for id in ids:
         item = analysis.find_item(id)
         if item is None:
@@ -457,6 +594,7 @@ def do_chart_running_command(args):
 
 COMMAND_HANDLERS = {
     "info": do_info_command,
+    "show": do_show_command,
     "run": do_chart_running_command,
     "imageexport": do_chart_running_command,
     "dataexport": do_chart_running_command,
