@@ -23,13 +23,40 @@ from omnetpp.scave.chart import ChartScriptError
 import omnetpp.scave.utils as utils
 
 
+EPILOG = """\
+Some commands accept additional arguments. For more info, run opp_charttool COMMAND -h
+
+Charts and folders are addressed by their IDs (see "info"). Unlike indices, IDs do not
+change when other items are added, removed or moved. The editing commands change the
+file in place (or write the result to -o FILE), and report each change; with --json,
+as JSON. They check all their arguments first, and write nothing on an error.
+
+Example: creating a chart, run in samples/resultfiles:
+
+  opp_scavetool query -n -T s aloha/          # names of the scalars to plot
+  opp_charttool new aloha.anf --input 'aloha/PureAlohaExperiment-*.sca'
+  opp_charttool templates                     # the available chart templates
+  opp_charttool templates barchart_mpl        # the properties of a template
+  opp_charttool add aloha.anf barchart_mpl --name Utilization \\
+        -D filter='name =~ channelUtilization:last' -D groups=iaMean -D series=numHosts
+    Added chart id=1 "Utilization" (barchart_mpl)
+  opp_charttool check aloha.anf --id 1        # does the filter select any data?
+  opp_charttool imageexport aloha.anf --id 1 -f png -d out
+  opp_charttool set aloha.anf --id 1 -D yaxis_title=Utilization
+
+Use the ID that "add" printed; IDs do not necessarily start from 1.
+
+Close an analysis file in the IDE before changing it with opp_charttool: the IDE's
+editor does not notice changes on disk, and saving from it would overwrite them.
+"""
+
 def parse_command_line():
     parser = argparse.ArgumentParser(description=
         "For processing OMNeT++ Analysis files (*.anf) on the command line. opp_charttool can list the "
-        "contents of anf files, and run the chart scripts for display or image/data export. "
+        "contents of anf files,\ncreate and edit them, check whether their charts select any data, and run "
+        "the chart scripts for display or image/data export.\n"
         "Native charts are 'emulated' using Matplotlib.",
-        epilog="Some commands accept additional arguments. For more info, run opp_charttool COMMAND -h",
-        formatter_class=RawTextHelpFormatter, allow_abbrev=False)
+        epilog=EPILOG, formatter_class=RawTextHelpFormatter, allow_abbrev=False)
 
     subparsers = parser.add_subparsers(help='', dest='command', metavar='COMMAND')
 
