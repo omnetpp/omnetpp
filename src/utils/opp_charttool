@@ -8,6 +8,7 @@ import os
 import re
 import sys
 import glob
+import difflib
 import argparse
 from argparse import RawTextHelpFormatter
 import logging
@@ -46,7 +47,7 @@ def parse_command_line():
 
     info_parser = subparsers.add_parser('info', parents=[chart_select_parser], help='(default) Info about the analysis file', add_help=False, allow_abbrev=False)
 
-    common_parser = subparsers.add_parser(None, parents=[chart_select_parser], add_help=False, allow_abbrev=False)
+    common_parser = argparse.ArgumentParser(parents=[chart_select_parser], add_help=False, allow_abbrev=False)
     common_parser.add_argument('-p', metavar='project_path', type=str, action='append', default=[], help='Adds a workspace path to filesystem directory mapping (format: "/project=."); can be repeated')
     common_parser.add_argument('-w', metavar='workspace_directory', type=str, nargs=1, default=[None], help='The workspace directory. Acts as a fallback after -p. The input patterns are relative to this')
     common_parser.add_argument('-D', metavar='properties', dest='properties', type=str, action='append', default=[], help='Extra property to pass to the chart script, format: key=value; can be repeated')
@@ -95,6 +96,9 @@ def parse_command_line():
             and not argv[0].startswith("-") and argv[0].endswith(".anf"):
         argv = ["info"] + argv
 
+    if argv and not argv[0].startswith("-") and argv[0] not in COMMANDS:
+        raise ValueError(f"Unknown command '{argv[0]}'{did_you_mean(argv[0], COMMANDS)} (see opp_charttool -h)")
+
     # The command's parser is called with parse_intermixed_args(), so that chart
     # selectors may also come after options (e.g. "info x.anf -i 0 3"); with
     # parse_args(), argparse assigns the selectors (nargs="*") an empty list at
@@ -128,6 +132,10 @@ def do_templates_command(args):
             for key in sorted(template.properties.keys(), key=str.casefold):
                 value = template.properties[key]
                 print(f'    {key} = {repr(value)}')
+
+def did_you_mean(word, possibilities):
+    matches = difflib.get_close_matches(word, list(possibilities), n=3)
+    return "; did you mean " + " or ".join(f"'{m}'" for m in matches) + "?" if matches else ""
 
 def do_info_command(args):
     anf_file, analysis, all_charts, selected_charts = load_and_select_charts(args)
