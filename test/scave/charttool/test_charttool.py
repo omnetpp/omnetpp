@@ -6,6 +6,7 @@ PATH) in the "work" directory, and checks its output and the files it writes.
 import os
 import sys
 import json
+import re
 from omnetpp.scave.analysis import Analysis
 import shutil
 import subprocess
@@ -189,6 +190,86 @@ expect_error(charttool("show", "fixture.anf", "--id", c1, "--page", "PLT"), "has
 expect_error(charttool("show", "fixture.anf", "--id", c1, "--page", "PLOT", "--script"), "--script and --page cannot be used together", "show --page --script")
 expect_error(charttool("show", "fixture.anf", "--id", f1, "--page", "PLOT"), "--page needs exactly one chart", "show --page of a folder")
 # the values the IDE stores for an untouched checkbox ("false" instead of "") and for a push button are defaults
+shutil.copy(os.path.join(WORK_DIR, "fixture.anf"), os.path.join(WORK_DIR, "defaults.anf"))
+expect_ok(charttool("set", "defaults.anf", "--id", c1, "-D", "include_fields=false", "-D", "simplify=false", "-D", "legend_show=", "--no-check"), "set values as the IDE stores them")
+r = expect_ok(charttool("show", "defaults.anf", "--id", c1, "--json"), "show non-default values")
+check(json.loads(r.stdout)[0]["properties"] == {"filter": "name =~ channelUtilization:last", "groups": "iaMean", "series": "numHosts", "legend_show": ""},
+      f"show: an unchecked checkbox and a push button are not listed, a checkbox whose default is true is: {r.stdout}")
+
+#
+# new; add --input, remove --input
+#
+def read(file):
+    with open(os.path.join(WORK_DIR, file), encoding="utf-8") as f:
+        return f.read()
+
+def inputs_of(file):
+    return json.loads(expect_ok(charttool("info", file, "--json"), "info --json").stdout)["inputs"]
+
+r = expect_ok(charttool("new", "new.anf", "--input", "results/*.sca", "--input", "results/*.vec"), "new")
+check(r.stdout == 'Created "new.anf" with 2 input(s)\n    input "results/*.sca": warning: matches no result files\n    input "results/*.vec": warning: matches no result files\n', f"new: output: {r.stdout!r}")
+check(read("new.anf") == """<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<analysis version="2">
+    <inputs>
+        <input pattern="results/*.sca"/>
+        <input pattern="results/*.vec"/>
+    </inputs>
+    <charts/>
+</analysis>
+""", "new: file content")
+expect_error(charttool("new", "new.anf"), "already exists; use --force", "new on an existing file")
+expect_ok(charttool("new", "new.anf", "--force", "--input", "x.sca"), "new --force")
+check(inputs_of("new.anf") == ["x.sca"], "new --no-check overwrites")
+
+os.chmod(os.path.join(WORK_DIR, "new.anf"), 0o640)
+r = expect_ok(charttool("add", "new.anf", "--input", "y.sca", "--input", "x.sca"), "add --input")
+check(r.stdout == 'Added input "y.sca" (warning: matches no result files)\nInput "x.sca" is already there\n', f"add --input: output: {r.stdout!r}")
+check(inputs_of("new.anf") == ["x.sca", "y.sca"], "add --input appends")
+check(os.stat(os.path.join(WORK_DIR, "new.anf")).st_mode & 0o777 == 0o640, "editing keeps the file permissions")
+check(not [f for f in os.listdir(WORK_DIR) if f.endswith(".tmp")], "no temporary files left behind")
+r = expect_ok(charttool("add", "new.anf", "--input", "y.sca", "--json"), "add --input of an existing input")
+check(json.loads(r.stdout) == {"file": "new.anf", "changes": [{"action": "unchanged", "pattern": "y.sca"}]}, f"add --input --json: {r.stdout}")
+r = expect_ok(charttool("remove", "new.anf", "--input", "x.sca", "--json"), "remove --input")
+check(json.loads(r.stdout) == {"file": "new.anf", "changes": [{"action": "remove_input", "pattern": "x.sca"}]}, f"remove --input --json: {r.stdout}")
+check(inputs_of("new.anf") == ["y.sca"], "remove --input: file")
+expect_ok(charttool("add", "new.anf", "--input", "x.sca"), "add --input")
+before = read("new.anf")
+expect_error(charttool("remove", "new.anf", "--input", "x.sca", "--input", "nope.sca"), 'has no input "nope.sca"', "remove --input of a missing input")
+check(read("new.anf") == before, "nothing is written on error")
+expect_error(charttool("add", "new.anf", "barchart_mpl", "--input", "z.sca", "-D", "title=x"), "TEMPLATE_ID, -D cannot be used together with --input", "add --input with chart options")
+expect_error(charttool("remove", "new.anf", "0", "--input", "x.sca"), "chart selectors cannot be used together with --input", "remove --input with a chart selector")
+expect_error(charttool("add", "new.anf"), '"add" needs a chart template ID', "add without a template or --input")
+check(read("new.anf") == before, "nothing is written on error")
+expect_ok(charttool("add", "new.anf", "--input", "z.sca", "-o", "other.anf"), "add --input -o")
+check(read("new.anf") == before and "z.sca" in read("other.anf"), "-o writes another file and leaves the original unchanged")
+
+# the commands that add inputs report how many result files each matches; matching none is not an error
+os.makedirs(os.path.join(WORK_DIR, "res", "sub"))
+for name in ["a.sca", "b.sca", "a.vec", os.path.join("sub", "c.sca")]:
+    with open(os.path.join(WORK_DIR, "res", name), "w") as f:
+        f.write("version 3\n")
+r = expect_ok(charttool("new", "matched.anf", "--input", "res/*.sca", "--input", "res", "--input", "/nosuchproject/x.sca", "--json"), "new: matched files")
+check(json.loads(r.stdout)["changes"] == [{"action": "create", "inputs": ["res/*.sca", "res", "/nosuchproject/x.sca"], "matched_files": [2, 3, None]}], f"new: matched files: {r.stdout}")
+r = expect_ok(charttool("add", "matched.anf", "--input", "res/sub/*.sca", "--input", "/nosuchproject/y.sca", "--input", "/proj/sub/*.sca", "-p", "/proj=res"), "add --input: matched files")
+check(r.stdout == 'Added input "res/sub/*.sca" (matches 1 result file(s))\n'
+                  'Added input "/nosuchproject/y.sca" (not checked: project \'nosuchproject\' not found (see -p and -w))\n'
+                  'Added input "/proj/sub/*.sca" (matches 1 result file(s))\n', f"add --input: matched files: {r.stdout!r}")
+# the count does not depend on the current directory: patterns are relative to the analysis file
+r = expect_ok(charttool("add", os.path.join("..", "matched.anf"), "--input", "res/a.*", "--dry-run", cwd=os.path.join(WORK_DIR, "res")), "add --input from another directory")
+check('Added input "res/a.*" (matches 2 result file(s))' in r.stdout, f"add --input from another directory: {r.stdout!r}")
+
+# set --inputs replaces all inputs
+r = expect_ok(charttool("set", "matched.anf", "--inputs", "res", "--inputs", "res/*.vec"), "set --inputs")
+check(r.stdout == 'Removed input "res/*.sca"\nRemoved input "/nosuchproject/x.sca"\nRemoved input "res/sub/*.sca"\nRemoved input "/nosuchproject/y.sca"\nRemoved input "/proj/sub/*.sca"\n'
+                  'Added input "res/*.vec" (matches 1 result file(s))\n', f"set --inputs: output: {r.stdout!r}")
+check(inputs_of("matched.anf") == ["res", "res/*.vec"], "set --inputs: file")
+r = expect_ok(charttool("set", "matched.anf", "--inputs", "res", "--inputs", "res/*.vec", "--json"), "set --inputs with the same inputs")
+check(json.loads(r.stdout)["changes"] == [{"action": "unchanged"}], f"set --inputs with the same inputs: {r.stdout}")
+r = expect_ok(charttool("set", "matched.anf", "--inputs", "res/*.vec", "--inputs", "res"), "set --inputs in another order")
+check(r.stdout == "Changed the order of the inputs\n" and inputs_of("matched.anf") == ["res/*.vec", "res"], f"set --inputs in another order: {r.stdout!r}")
+before = read("matched.anf")
+expect_error(charttool("set", "matched.anf", "--inputs", "res", "--all", "-D", "title=x"), "--all, -D cannot be used together with --inputs", "set --inputs with chart options")
+check(read("matched.anf") == before, "nothing is written on error")
 
 #
 # templates
@@ -212,6 +293,232 @@ r = expect_ok(charttool("templates", "barchart_mpl", "--json"), "templates TEMPL
 props = {p["key"]: p for p in json.loads(r.stdout)["properties"]}
 check(props["filter"]["syntax"] == "filter" and props["cap_size"]["maximum"] == 10 and props["simplify"]["kind"] == "action", "templates TEMPLATE_ID --json: properties")
 expect_error(charttool("templates", "barchrt_mpl"), "did you mean 'barchart_mpl'", "templates with a mistyped ID")
+
+#
+# add, set, copy, remove
+#
+from omnetpp.scave.analysis import load_anf_file
+from omnetpp.scave.charttemplate import load_chart_templates
+from omnetpp.scave._version import __version__
+
+def load(file):
+    return load_anf_file(os.path.join(WORK_DIR, file))
+
+def names(folder):
+    return [item.name for item in folder.items]
+
+def expect_unchanged_on_error(file, result, expected_text, what):
+    before = read(file)
+    expect_error(result(), expected_text, what)
+    check(read(file) == before, f"{what}: nothing is written on error")
+
+edit = make_fixture(os.path.join(WORK_DIR, "edit.anf"))
+c1, f1, c2, f2, c3, c4 = ids_of(edit)
+original = read("edit.anf")
+max_id = max(int(id) for id in ids_of(edit))
+
+# add
+r = expect_ok(charttool("add", "edit.anf", "barchart_mpl", "--name", "Throughput", "-D", "filter=name =~ x", "-D", "yaxis_log=true"), "add")
+new_id = r.stdout.split()[2].removeprefix("id=")
+check(r.stdout == f'Added chart id={new_id} "Throughput" (barchart_mpl)\n', f"add: output: {r.stdout!r}")
+check(int(new_id) > max_id, f"add: the new chart gets an unused ID: {new_id}")
+a = load("edit.anf")
+chart = a.root_folder.items[-1]
+check(chart.id == new_id and chart.name == "Throughput" and chart.template == "barchart_mpl", "add: the chart is appended to the top level")
+check(chart.properties["filter"] == "name =~ x" and chart.properties["yaxis_log"] == "true" and chart.properties["legend_placement"] == "upper right", "add: properties")
+check(chart.result_types == "scalar" and chart.created_with == "OMNeT++ " + __version__, "add: the attributes the IDE writes")
+check(chart.script == load_chart_templates()["barchart_mpl"].script, "add: the script of the template")
+
+# removing the added chart restores the file byte by byte: an edit leaves the rest of the file as it was
+expect_ok(charttool("remove", "edit.anf", "--id", new_id), "remove the added chart")
+check(read("edit.anf") == original, "add + remove restores the original file")
+
+r = expect_ok(charttool("add", "edit.anf", "barchart_mpl", "--folder", f2, "--before", c3), "add --folder --before")
+check(r.stdout.endswith(f' in folder id={f2} "Inner"\n'), f"add --folder: output: {r.stdout!r}")
+check(names(load("edit.anf").find_item(f2)) == ["Bar Chart with Matplotlib", "Nothing"], "add --folder --before")
+expect_ok(charttool("add", "edit.anf", "barchart_mpl", "--name", "First", "--before", c2), "add --before")
+check(names(load("edit.anf").find_item(f1)) == ["First", "Collisions", "Inner"], "add --before an item puts the chart into the item's folder")
+r = expect_ok(charttool("add", "edit.anf", "barchart_mpl", "--name", "F", "-F", "filter=-", "--json", input="name =~ a\n  OR name =~ b\n"), "add -F from stdin")
+change = json.loads(r.stdout)["changes"][0]
+check(change["action"] == "add" and change["kind"] == "chart" and change["template"] == "barchart_mpl" and change["folder_id"] is None, f"add --json: {change}")
+check(change["properties"] == {"filter": "name =~ a\n  OR name =~ b\n"}, f"add --json: properties: {change}")
+check(load("edit.anf").find_item(change["id"]).properties["filter"] == "name =~ a\n  OR name =~ b\n", "-F keeps the content as it is")
+
+expect_unchanged_on_error("edit.anf", lambda: charttool("add", "edit.anf", "barchrt"), "did you mean 'barchart_mpl'", "add with a mistyped template ID")
+expect_unchanged_on_error("edit.anf", lambda: charttool("add", "edit.anf", "barchart_mpl", "-D", "titel=x"), "chart template barchart_mpl has no property 'titel'; did you mean 'title'?", "add with a mistyped property")
+expect_unchanged_on_error("edit.anf", lambda: charttool("add", "edit.anf", "barchart_mpl", "-D", "yaxis_log=yes"), "use --no-check to set it anyway", "add with an invalid value")
+expect_unchanged_on_error("edit.anf", lambda: charttool("add", "edit.anf", "barchart_mpl", "-D", "title"), "KEY=VALUE expected", "add -D without a value")
+expect_unchanged_on_error("edit.anf", lambda: charttool("add", "edit.anf", "barchart_mpl", "-D", "title=a", "-D", "title=b"), "assigned more than once", "add with a property assigned twice")
+expect_unchanged_on_error("edit.anf", lambda: charttool("add", "edit.anf", "barchart_mpl", "-F", "title=-", "-F", "filter=-", input="x"), "Standard input can only be read once", "add with stdin read twice")
+expect_unchanged_on_error("edit.anf", lambda: charttool("add", "edit.anf", "barchart_mpl", "--folder", c1), "is not a folder", "add --folder of a chart")
+expect_unchanged_on_error("edit.anf", lambda: charttool("add", "edit.anf", "barchart_mpl", "--folder", f1, "--before", c3), "is not in the --folder", "add --before an item in another folder")
+expect_unchanged_on_error("edit.anf", lambda: charttool("add", "edit.anf", "barchart_mpl", "--before", "99999"), "no chart or folder with this ID", "add --before a missing ID")
+r = expect_ok(charttool("add", "edit.anf", "barchart_mpl", "--name", "Forced", "-D", "yaxis_log=yes", "-D", "custom=1", "--no-check", "--json"), "add --no-check")
+forced = json.loads(r.stdout)["changes"][0]["id"]
+check(load("edit.anf").find_item(forced).properties["custom"] == "1", "add --no-check adds an unknown property")
+# --force means overwriting a file ("new"), not skipping the property checks
+r = charttool("set", "edit.anf", "--id", forced, "-D", "other=x", "--force")
+check(r.returncode == 2 and "unrecognized arguments: --force" in r.stderr, f"set --force: exit code {r.returncode}, stderr: {r.stderr}")
+
+# set
+r = expect_ok(charttool("set", "edit.anf", "--id", c1, "-D", "title=T", "-D", "yaxis_log=true"), "set")
+check(r.stdout == f'chart id={c1} "Utilization": set title = "T" (was "")\nchart id={c1} "Utilization": set yaxis_log = "true" (was "false")\n', f"set: output: {r.stdout!r}")
+check(load("edit.anf").find_item(c1).properties["yaxis_log"] == "true", "set: file")
+r = expect_ok(charttool("set", "edit.anf", "--id", c1, "--reset", "yaxis_log", "--name", "Util"), "set --reset --name")
+check(r.stdout == f'chart id={c1} "Utilization": reset yaxis_log = "false" (was "true")\nchart id={c1} "Utilization": renamed to "Util"\n', f"set --reset: output: {r.stdout!r}")
+chart = load("edit.anf").find_item(c1)
+check(chart.properties["yaxis_log"] == "false" and chart.name == "Util", "set --reset --name: file")
+r = expect_ok(charttool("set", "edit.anf", "--id", forced, "-D", "custom=2"), "set a property that the dialog pages do not define, but the chart has")
+r = expect_ok(charttool("set", "edit.anf", "--id", forced, "-D", "other=x", "--no-check", "--json"), "set --no-check of a new property")
+check(json.loads(r.stdout)["changes"] == [{"action": "set", "id": forced, "key": "other", "value": "x", "old_value": None}], f"set --json: {r.stdout}")
+expect_ok(charttool("set", "edit.anf", "--id", f2, "--name", "Renamed"), "set --name of a folder")
+check(load("edit.anf").find_item(f2).name == "Renamed", "set --name of a folder: file")
+
+expect_unchanged_on_error("edit.anf", lambda: charttool("set", "edit.anf", "-D", "title=x"), '"set" needs a selection', "set without a selection")
+expect_unchanged_on_error("edit.anf", lambda: charttool("set", "edit.anf", "--id", c1), "Nothing to set", "set with nothing to set")
+expect_unchanged_on_error("edit.anf", lambda: charttool("set", "edit.anf", "--all", "--id", c1, "-D", "title=x"), "--all cannot be combined", "set --all with a selector")
+expect_unchanged_on_error("edit.anf", lambda: charttool("set", "edit.anf", "--id", f1, "-D", "title=x"), "Folders have no properties", "set a property of a folder")
+expect_unchanged_on_error("edit.anf", lambda: charttool("set", "edit.anf", "--id", f"{c1},{c2}", "--name", "x"), "--name needs exactly one", "set --name of two items")
+expect_unchanged_on_error("edit.anf", lambda: charttool("set", "edit.anf", "--id", c1, "-D", "title=x", "--reset", "title"), "both assigned and reset", "set and reset the same property")
+expect_unchanged_on_error("edit.anf", lambda: charttool("set", "edit.anf", "--id", c1, "--reset", "titel"), "did you mean 'title'", "set --reset of a mistyped property")
+# all charts are checked before any is changed: c4 (a line chart) has no "groups"
+expect_unchanged_on_error("edit.anf", lambda: charttool("set", "edit.anf", "--id", f"{c1},{c4}", "-D", "groups=x"), f'chart id={c4} "Radio states" has no property \'groups\'', "set a property that only one of the charts has")
+
+# set --reset-all: all properties back to their defaults, except those assigned in the same command, and those without a default
+expect_ok(charttool("add", "edit.anf", "barchart_mpl", "--name", "ToReset", "-D", "title=T", "-D", "yaxis_log=true", "-D", "custom=1", "-D", "filter=name =~ x", "--no-check"), "add a chart to reset")
+to_reset = [c for c in load("edit.anf").collect_charts() if c.name == "ToReset"][0].id
+r = expect_ok(charttool("set", "edit.anf", "--id", to_reset, "--reset-all", "-D", "filter=name =~ y", "--dry-run"), "set --reset-all --dry-run")
+r = expect_ok(charttool("set", "edit.anf", "--id", to_reset, "--reset-all", "-D", "filter=name =~ y"), "set --reset-all")
+check(r.stdout == f'chart id={to_reset} "ToReset": set filter = "name =~ y" (was "name =~ x")\n'
+                  f'chart id={to_reset} "ToReset": reset title = "" (was "T")\n'
+                  f'chart id={to_reset} "ToReset": reset yaxis_log = "false" (was "true")\n'
+                  f'chart id={to_reset} "ToReset": kept 1 properties that have no default (the dialog pages do not define them): custom\n', f"set --reset-all: output: {r.stdout!r}")
+chart = load("edit.anf").find_item(to_reset)
+check(chart.properties == dict(load_chart_templates()["barchart_mpl"].properties, filter="name =~ y", custom="1"), "set --reset-all: file")
+r = expect_ok(charttool("set", "edit.anf", "--id", to_reset, "--reset-all", "-D", "filter=name =~ y", "--json"), "set --reset-all again")
+check([c["action"] for c in json.loads(r.stdout)["changes"]] == ["set", "unchanged", "keep"], f"set --reset-all again: {r.stdout}")
+r = expect_ok(charttool("set", "edit.anf", "--id", to_reset, "--reset-all"), "set --reset-all, also the filter")
+check(load("edit.anf").find_item(to_reset).properties["filter"] == "", "set --reset-all resets the filter, too")
+expect_unchanged_on_error("edit.anf", lambda: charttool("set", "edit.anf", "--id", to_reset, "--reset-all", "--reset", "title"), "--reset cannot be combined with --reset-all", "set --reset-all --reset")
+expect_unchanged_on_error("edit.anf", lambda: charttool("set", "edit.anf", "--id", f1, "--reset-all"), "Folders have no properties", "set --reset-all of a folder")
+expect_ok(charttool("remove", "edit.anf", "--id", to_reset), "remove the reset chart")
+
+# set --unset removes a property that the dialog pages do not define
+expect_ok(charttool("add", "edit.anf", "barchart_mpl", "--name", "ToUnset", "-D", "leftover=1", "-D", "other=2", "--no-check"), "add a chart with undefined properties")
+to_unset = [c for c in load("edit.anf").collect_charts() if c.name == "ToUnset"][0].id
+r = expect_ok(charttool("set", "edit.anf", "--id", to_unset, "--unset", "leftover"), "set --unset")
+check(r.stdout == f'chart id={to_unset} "ToUnset": removed property leftover (was "1")\n', f"set --unset: output: {r.stdout!r}")
+props = load("edit.anf").find_item(to_unset).properties
+check("leftover" not in props and props["other"] == "2", "set --unset: file")
+expect_unchanged_on_error("edit.anf", lambda: charttool("set", "edit.anf", "--id", to_unset, "--unset", "leftover"), "has no property 'leftover'", "set --unset of a missing property")
+expect_unchanged_on_error("edit.anf", lambda: charttool("set", "edit.anf", "--id", to_unset, "--unset", "title"), "is defined by the dialog pages", "set --unset of a property that the dialog pages define")
+expect_unchanged_on_error("edit.anf", lambda: charttool("set", "edit.anf", "--id", to_unset, "--unset", "other", "-D", "other=3"), "is both assigned and removed", "set --unset and -D of the same property")
+r = expect_ok(charttool("set", "edit.anf", "--id", to_unset, "--unset", "title", "--unset", "other", "--no-check", "--json"), "set --unset --no-check")
+check([(c["action"], c["key"]) for c in json.loads(r.stdout)["changes"]] == [("unset", "title"), ("unset", "other")] and "title" not in load("edit.anf").find_item(to_unset).properties, f"set --unset --no-check: {r.stdout}")
+# set --update-from-template names the properties that the template's dialog pages do not define
+expect_ok(charttool("set", "edit.anf", "--id", to_unset, "-D", "leftover=1", "--no-check"), "add an undefined property")
+r = expect_ok(charttool("set", "edit.anf", "--id", to_unset, "--update-from-template"), "set --update-from-template of a chart with an undefined property")
+check(r.stdout.endswith(f'chart id={to_unset} "ToUnset": 1 properties are not defined by the dialog pages of template barchart_mpl, and are kept: leftover ("set --unset" removes them)\n'), f"set --update-from-template of a chart with an undefined property: {r.stdout!r}")
+check(load("edit.anf").find_item(to_unset).properties["title"] == "", "set --update-from-template adds the missing property back")
+expect_ok(charttool("remove", "edit.anf", "--id", to_unset), "remove the chart")
+
+# set --script
+r = expect_ok(charttool("set", "edit.anf", "--id", c1, "--script", "-", input="print('hello')\n"), "set --script -")
+check(r.stdout == f'chart id={c1} "Util": replaced the chart script\n', f"set --script: output: {r.stdout!r}")
+check(load("edit.anf").find_item(c1).script == "print('hello')\n", "set --script: file")
+r = expect_ok(charttool("show", "edit.anf", "--id", c1, "--script"), "show --script after set --script")
+check(r.stdout == "print('hello')\n", f"show --script prints the script as it is: {r.stdout!r}")
+expect_unchanged_on_error("edit.anf", lambda: charttool("set", "edit.anf", "--id", f"{c1},{c2}", "--script", "-", input="x"), "--script needs exactly one chart", "set --script of two charts")
+
+# set --update-from-template, on charts made to look like ones created with an older version of their templates:
+# another script, other dialog pages, and fewer properties
+from omnetpp.scave.analysis import Analysis, Folder, DialogPage
+templates = load_chart_templates()
+def old_chart(name, template_id):
+    # the templates of older versions had no "Unit:" fields for the axes
+    chart = templates[template_id].create_chart(name=name, props={"filter": "name =~ x", "title": "Mine"})
+    chart.script = "print('old')\n"
+    chart.dialog_pages = [DialogPage(p.id, p.label, re.sub(r'\s*<label text="Unit:"/>\s*<text x:id="[xy]axis_unit".*?</text>', "", p.content, flags=re.DOTALL))
+                          for p in chart.dialog_pages]
+    for key in ["xaxis_unit", "yaxis_unit"]:
+        chart.properties.pop(key, None)
+    return chart
+old1, old2 = old_chart("Old bar chart", "barchart_mpl"), old_chart("Old line chart", "linechart_mpl")
+no_template = templates["barchart_mpl"].create_chart(name="No template")
+no_template.template = None
+Analysis(items=[old1, old2, Folder(name="F", items=[no_template])]).to_anf_file(os.path.join(WORK_DIR, "old.anf"))
+# show and check tell whether a chart differs from its template
+r = expect_ok(charttool("show", "old.anf", "--id", f"{old1.id},{no_template.id}"), "show of a chart that differs from its template")
+check("    template: barchart_mpl (script differs, dialog pages differ)\n" in r.stdout and "    template: -\n" in r.stdout, f"show: the template line of a differing chart and of one without a template: {r.stdout}")
+shown = json.loads(expect_ok(charttool("show", "old.anf", "--id", f"{old1.id},{no_template.id}", "--json"), "show --json of a differing chart").stdout)
+check([(c["script_matches_template"], c["pages_match_template"]) for c in shown] == [(False, False), (None, None)], f"show --json: the template comparison: {shown}")
+# yaxis_unit is defined only by the template's current dialog pages, so it can be set together with the update
+expect_unchanged_on_error("old.anf", lambda: charttool("set", "old.anf", "--id", old1.id, "-D", "yaxis_unit=s"), "has no property 'yaxis_unit'", "set a property of an old chart")
+r = expect_ok(charttool("set", "old.anf", "--id", old1.id, "--update-from-template", "-D", "yaxis_unit=s"), "set --update-from-template")
+check(r.stdout == f'chart id={old1.id} "Old bar chart": replaced the script and the dialog pages with those of template barchart_mpl\n'
+                  f'chart id={old1.id} "Old bar chart": set yaxis_unit = "s" (new property)\n', f"set --update-from-template: output: {r.stdout!r}")
+chart = load("old.anf").find_item(old1.id)
+template = templates["barchart_mpl"]
+check(chart.script == template.script and [(p.id, p.label, p.content) for p in chart.dialog_pages] == [(p.id, p.label, p.content) for p in template.dialog_pages], "set --update-from-template: script and dialog pages")
+check(chart.properties["filter"] == "name =~ x" and chart.properties["title"] == "Mine" and chart.properties["yaxis_unit"] == "s", "set --update-from-template: properties")
+r = expect_ok(charttool("show", "old.anf", "--id", old1.id), "show of an updated chart")
+check("    template: barchart_mpl (script matches, dialog pages match)\n" in r.stdout, f"show: the template line of an updated chart: {r.stdout}")
+r = expect_ok(charttool("set", "old.anf", "--id", f"{old1.id},{old2.id}", "--update-from-template", "--json"), "set --update-from-template of two charts")
+changes = json.loads(r.stdout)["changes"]
+check([(c["action"], c["id"], c.get("key")) for c in changes] == [("update_from_template", old1.id, None), ("update_from_template", old2.id, None),
+                                                                  ("add_property", old2.id, "xaxis_unit"), ("add_property", old2.id, "yaxis_unit")], f"set --update-from-template of two charts: {changes}")
+check(changes[0]["script_changed"] is False and changes[0]["pages_changed"] is False and changes[1]["script_changed"] is True and changes[1]["pages_changed"] is True, f"set --update-from-template --json: {changes[:2]}")
+expect_unchanged_on_error("old.anf", lambda: charttool("set", "old.anf", "--id", no_template.id, "--update-from-template"), "No template to update from", "set --update-from-template of a chart without template")
+expect_unchanged_on_error("old.anf", lambda: charttool("set", "old.anf", "--id", old1.id, "--update-from-template", "--script", "-", input="x"), "cannot be combined with --script", "set --update-from-template --script")
+expect_unchanged_on_error("old.anf", lambda: charttool("set", "old.anf", "--id", f"{old1.id},{no_template.id}", "--update-from-template"), "No template to update from", "set --update-from-template: all charts are checked first")
+
+# set --page: a new control on the PLOT page; its property is added with its default, and can be set in the same command
+plot_page = expect_ok(charttool("show", "edit.anf", "--id", c1, "--page", "PLOT"), "show --page").stdout
+insert_at = plot_page.rindex("  </x:children>")
+new_plot_page = plot_page[:insert_at] + '    <label text="My label:"/>\n    <text x:id="my_label" x:id.default="hello" x:style="BORDER"/>\n' + plot_page[insert_at:]
+r = expect_ok(charttool("set", "edit.anf", "--id", c1, "--page", "PLOT=-", input=new_plot_page), "set --page")
+check(r.stdout == f'chart id={c1} "Util": replaced dialog page PLOT "Plot"\nchart id={c1} "Util": added property my_label = "hello" (defined by the new dialog page)\n', f"set --page: output: {r.stdout!r}")
+chart = load("edit.anf").find_item(c1)
+check([p for p in chart.dialog_pages if p.id == "PLOT"][0].content == new_plot_page and chart.properties["my_label"] == "hello", "set --page: file")
+r = expect_ok(charttool("set", "edit.anf", "--id", c1, "--page", "plot=-", "-D", "my_label=x", "--json", input=new_plot_page), "set --page with -D")
+check([c["action"] for c in json.loads(r.stdout)["changes"]] == ["set_page", "set"], f"set --page -D: {r.stdout}")
+expect_unchanged_on_error("edit.anf", lambda: charttool("set", "edit.anf", "--id", c1, "--page", "PLOT=-", input="<foo/>"), "its root element is <foo>, not <xswt>", "set --page with content that is not XSWT")
+expect_unchanged_on_error("edit.anf", lambda: charttool("set", "edit.anf", "--id", c1, "--page", "PLOT=-", input="<xswt><"), "the content is not valid XSWT", "set --page with malformed content")
+expect_unchanged_on_error("edit.anf", lambda: charttool("set", "edit.anf", "--id", c1, "--page", "PLT=-", input=new_plot_page), "has no dialog page 'PLT'", "set --page of a missing page")
+expect_unchanged_on_error("edit.anf", lambda: charttool("set", "edit.anf", "--id", f"{c1},{c2}", "--page", "PLOT=-", input=new_plot_page), "--page needs exactly one chart", "set --page of two charts")
+# a property that only the new page defines cannot be set without it
+expect_unchanged_on_error("edit.anf", lambda: charttool("set", "edit.anf", "--id", c2, "-D", "my_label=x"), "has no property 'my_label'", "set a property that the dialog pages do not define")
+
+# copy
+before_copy = load("edit.anf")
+r = expect_ok(charttool("copy", "edit.anf", "--id", c4), "copy")
+copy_id = r.stdout.split("to chart id=")[1].split()[0]
+check(r.stdout == f'Copied chart id={c4} "Radio states" to chart id={copy_id} "Radio states"\n', f"copy: output: {r.stdout!r}")
+a = load("edit.anf")
+root_ids = [item.id for item in a.root_folder.items]
+check(root_ids.index(copy_id) == root_ids.index(c4) + 1, "copy: the copy is right after the original")
+check(a.find_item(copy_id).properties == a.find_item(c4).properties and a.find_item(copy_id).script == a.find_item(c4).script, "copy: same properties and script")
+r = expect_ok(charttool("copy", "edit.anf", "--id", f1, "--folder", "root", "--json"), "copy a folder")
+change = json.loads(r.stdout)["changes"][0]
+a = load("edit.anf")
+folder_copy = a.find_item(change["new_id"])
+check(change["kind"] == "folder" and a.root_folder.items[-1] is folder_copy, f"copy --folder root: {change}")
+check(len(a.collect_items(folder_copy)) == len(a.collect_items(a.find_item(f1))), "copy of a folder is deep")
+check(not ({i.id for i in a.collect_items(folder_copy)} & {i.id for i in a.collect_items(a.find_item(f1))}), "copy of a folder: the contents get new IDs")
+r = expect_ok(charttool("copy", "edit.anf", "--id", c3, "--name", "Copied", "--before", c2), "copy --name --before")
+check("Copied" in names(load("edit.anf").find_item(f1)), "copy --before: into the folder of the --before item")
+expect_unchanged_on_error("edit.anf", lambda: charttool("copy", "edit.anf", "--id", f"{c1},{c2}", "--name", "x"), "--name needs exactly one", "copy --name of two items")
+
+# remove
+expect_unchanged_on_error("edit.anf", lambda: charttool("remove", "edit.anf", "--id", f1), "is not empty; use -r", "remove a folder that is not empty")
+expect_unchanged_on_error("edit.anf", lambda: charttool("remove", "edit.anf"), '"remove" needs a selection', "remove without a selection")
+n = len(load("edit.anf").collect_items(load("edit.anf").find_item(f1)))
+r = expect_ok(charttool("remove", "edit.anf", "--id", f"{f1},{c3}", "-r"), "remove -r")
+check(r.stdout == f'Removed folder id={f1} "Outer" with its contents ({n} item(s))\n', f"remove -r: an item in a removed folder is not removed again: {r.stdout!r}")
+check(load("edit.anf").find_item(f1) is None and load("edit.anf").find_item(c3) is None, "remove -r: file")
+r = expect_ok(charttool("remove", "edit.anf", "--all"), "remove --all")
+a = load("edit.anf")
+check(a.collect_charts() == [] and [(f.id, f.name) for f in a.collect_folders()] == [(folder_copy.id, "Outer"), (folder_copy.items[2].id, "Renamed")], "remove --all removes the charts, not the folders")
 
 #
 # closed standard output, as with "| head": a quiet exit with the code of SIGPIPE
@@ -252,6 +559,30 @@ def script_chart(name, script):
     chart = load_chart_templates()["barchart_mpl"].create_chart(name=name)
     chart.script = script
     return chart
+
+# -o -: the result goes to the standard output, the report to the standard error
+with open(os.path.join(WORK_DIR, "echo.anf"), "rb") as f:
+    echo_before = f.read()
+expect_ok(charttool("set", "echo.anf", "0", "-D", "title=T", "-o", "expected.anf"), "set -o FILE")
+r = expect_ok(charttool("set", "echo.anf", "0", "-D", "title=T", "-o", "-"), "set -o -")
+with open(os.path.join(WORK_DIR, "expected.anf"), encoding="utf-8") as f:
+    check(r.stdout == f.read(), "set -o -: the analysis file is written to the standard output")
+check(r.stderr.endswith('"First": set title = "T" (was "")\n'), f"set -o -: the report is on the standard error: {r.stderr!r}")
+r = expect_ok(charttool("set", "echo.anf", "0", "-D", "title=T", "-o", "-", "--json"), "set -o - --json")
+check(json.loads(r.stderr)["changes"][0]["key"] == "title", f"set -o - --json: the report is on the standard error: {r.stderr!r}")
+with open(os.path.join(WORK_DIR, "echo.anf"), "rb") as f:
+    check(f.read() == echo_before and not os.path.exists(os.path.join(WORK_DIR, "-")), "set -o -: the analysis file is unchanged, and no file named '-' is created")
+
+# --dry-run: the same checks and the same report, but nothing is written
+r = expect_ok(charttool("set", "echo.anf", "0", "-D", "title=T", "--dry-run"), "set --dry-run")
+check(r.stdout == 'chart id=66 "First": set title = "T" (was "")\nDry run: "echo.anf" was not written\n'.replace("id=66", f"id={load('echo.anf').collect_charts()[0].id}"), f"set --dry-run: output: {r.stdout!r}")
+r = expect_ok(charttool("remove", "echo.anf", "--all", "--dry-run", "--json", "-o", "dry.anf"), "remove --dry-run --json -o")
+result = json.loads(r.stdout)
+check(result["dry_run"] is True and result["file"] == "dry.anf" and len(result["changes"]) == 2, f"remove --dry-run --json: {result}")
+check(not os.path.exists(os.path.join(WORK_DIR, "dry.anf")), "--dry-run does not write the -o file")
+expect_unchanged_on_error("echo.anf", lambda: charttool("set", "echo.anf", "0", "-D", "titel=T", "--dry-run"), "did you mean 'title'", "set --dry-run reports errors")
+with open(os.path.join(WORK_DIR, "echo.anf"), "rb") as f:
+    check(f.read() == echo_before, "--dry-run does not change the analysis file")
 
 # -I can be repeated; a list of directories in one -I is also accepted
 for id in ["tpl_a", "tpl_b"]:

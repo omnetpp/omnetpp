@@ -17,6 +17,7 @@ import traceback
 import numpy as np
 from omnetpp.scave.analysis import *
 from omnetpp.scave.charttemplate import *
+from omnetpp.scave.chartproperties import PropertyError, check_dialog_page_content
 from omnetpp.scave.chart import ChartScriptError
 import omnetpp.scave.utils as utils
 
@@ -57,9 +58,67 @@ def parse_command_line():
     show_parser.add_argument('--page', metavar='ID', dest='page', type=str, default=None, help='Print only the XSWT content of the dialog page ID (one chart only). "show" lists the dialog pages of a chart.')
     show_parser.add_argument('--json', default=False, action='store_true', help='Print the information as JSON')
 
-    common_parser = argparse.ArgumentParser(parents=[chart_select_parser], add_help=False, allow_abbrev=False)
-    common_parser.add_argument('-p', metavar='PROJECT=DIR', type=str, action='append', default=[], help='Adds a workspace path to filesystem directory mapping (format: "/project=."); can be repeated')
-    common_parser.add_argument('-w', metavar='DIR', type=str, nargs=1, default=[None], help='The workspace directory. Acts as a fallback after -p. The input patterns are relative to this')
+    # options of the commands that change an analysis file
+    edit_parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    edit_parser.add_argument('-o', metavar='OUT.anf', dest='out_anf', type=str, default=None, help='Write the result to this file instead of changing the analysis file in place; "-" writes it to the standard output, and the report of the changes to the standard error')
+    edit_parser.add_argument('--dry-run', dest='dry_run', default=False, action='store_true', help='Check the arguments and report the changes, but write nothing')
+    edit_parser.add_argument('--json', default=False, action='store_true', help='Report the changes as JSON')
+
+    workspace_parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    workspace_parser.add_argument('-p', metavar='PROJECT=DIR', type=str, action='append', default=[], help='Adds a workspace path to filesystem directory mapping (format: "/project=."); can be repeated')
+    workspace_parser.add_argument('-w', metavar='DIR', type=str, nargs=1, default=[None], help='The workspace directory. Acts as a fallback after -p. The input patterns are relative to this')
+
+    new_parser = subparsers.add_parser('new', parents=[root_parser, workspace_parser], help='Create a new analysis file with the given inputs and no charts', add_help=False, allow_abbrev=False)
+    new_parser.add_argument('anf_file', metavar='FILE.anf', type=str, nargs=1, help='The analysis file to create')
+    new_parser.add_argument('--input', metavar='PATTERN', dest='inputs', action='append', default=[], help='Add an input: a result file name, a glob pattern (e.g. "results/*.sca"), or a directory. Relative paths are relative to the directory of the analysis file. Can be repeated. The report says how many result files each input matches now; matching none is not an error.')
+    new_parser.add_argument('--force', default=False, action='store_true', help='Overwrite the file if it exists')
+    new_parser.add_argument('--json', default=False, action='store_true', help='Report the result as JSON')
+
+
+    # selection for the commands that change charts and folders: an empty selection is an error
+    edit_select_parser = argparse.ArgumentParser(parents=[chart_select_parser], add_help=False, allow_abbrev=False)
+
+    destination_parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    destination_parser.add_argument('--folder', metavar='ID|root', dest='folder', type=str, default=None, help='The folder to put the item into, given by its ID, or "root" for the top level. Default: the folder of the --before or --after item, otherwise the top level.')
+    destination_parser.add_argument('--before', metavar='ID', dest='before', type=str, default=None, help='Put the item before the chart or folder with this ID. Default: at the end of the folder.')
+    destination_parser.add_argument('--after', metavar='ID', dest='after', type=str, default=None, help='Put the item after the chart or folder with this ID (not together with --before)')
+
+    assignment_parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    assignment_parser.add_argument('-D', metavar='KEY=VALUE', dest='assignments', action='append', default=[], help='Set a chart property; can be repeated. See "templates TEMPLATE_ID" for the properties of a chart template, and "show" for those of a chart.')
+    assignment_parser.add_argument('-F', metavar='KEY=FILE', dest='file_assignments', action='append', default=[], help='Set a chart property to the content of a file ("-" for standard input), e.g. for multi-line filter expressions; can be repeated')
+    assignment_parser.add_argument('--no-check', dest='no_check', default=False, action='store_true', help='Do not check the properties against the dialog pages: set them even if the chart\'s dialog pages do not define them, or if their value is not one the dialog could hold')
+
+    add_parser = subparsers.add_parser('add', parents=[root_parser, edit_parser, templates_path_parser, destination_parser, assignment_parser, workspace_parser], help='Add a chart created from a chart template (see the "templates" command), or with --input, input patterns', add_help=False, allow_abbrev=False,
+        description='Adds a chart created from a chart template: "add FILE.anf TEMPLATE_ID [options]". '
+                    'With --input, it adds input patterns instead: "add FILE.anf --input PATTERN [--input PATTERN]...".')
+    add_parser.add_argument('anf_file', metavar='FILE.anf', type=str, nargs=1, help='The analysis file')
+    add_parser.add_argument('template_id', metavar='TEMPLATE_ID', type=str, nargs='?', default=None, help='The ID of the chart template')
+    add_parser.add_argument('--input', metavar='PATTERN', dest='inputs', action='append', default=[], help='Instead of a chart, add an input: a result file name, a glob pattern (e.g. "results/*.sca"), or a directory. Relative paths are relative to the directory of the analysis file. Can be repeated. See "info" for the inputs.')
+    add_parser.add_argument('--name', metavar='NAME', type=str, default=None, help='The name of the chart. Default: the name of the template.')
+
+    set_parser = subparsers.add_parser('set', parents=[edit_select_parser, edit_parser, templates_path_parser, assignment_parser, workspace_parser], help='Change properties, the name, the script or the dialog pages of the selected charts, or the name of a folder; or with --inputs, replace the inputs', add_help=False, allow_abbrev=False,
+        description='Changes the selected charts or folders: "set FILE.anf SELECTION [options]". '
+                    'With --inputs, it replaces the inputs of the analysis file instead: "set FILE.anf --inputs PATTERN [--inputs PATTERN]...".')
+    set_parser.add_argument('--inputs', metavar='PATTERN', dest='inputs', action='append', default=[], help='Instead of changing charts, replace all inputs of the analysis file with the given ones (see "add --input" for adding one, and for what a pattern is). Can be repeated.')
+    set_parser.add_argument('--reset', metavar='KEY', dest='resets', action='append', default=[], help='Set a property back to its default value; can be repeated')
+    set_parser.add_argument('--reset-all', dest='reset_all', default=False, action='store_true', help='Set all properties back to their default values, except those assigned with -D or -F in the same command. Properties that the dialog pages of the chart do not define have no default, and are kept.')
+    set_parser.add_argument('--unset', metavar='KEY', dest='unsets', action='append', default=[], help='Remove a property that the dialog pages of the chart do not define (see "show"), e.g. one left over from an older version of the chart template; can be repeated. A property that the dialog pages define can be reset (--reset), but removed only with --no-check, as the chart script may fail without it.')
+    set_parser.add_argument('--name', metavar='NAME', type=str, default=None, help='Rename the chart or folder (one item only)')
+    set_parser.add_argument('--script', metavar='FILE', dest='script_file', type=str, default=None, help='Replace the chart script with the content of FILE ("-" for standard input) (one chart only); see "show --script" for the current one')
+    set_parser.add_argument('--update-from-template', dest='update_from_template', default=False, action='store_true', help='Replace the chart script and the dialog pages with those of the chart\'s template (its current version), and add the properties that the template defines and the chart does not have yet, with their default values. The values of the existing properties are kept.')
+    set_parser.add_argument('--page', metavar='ID=FILE', dest='page_files', action='append', default=[], help='Replace the XSWT content of the dialog page ID with the content of FILE ("-" for standard input) (one chart only); can be repeated. See "show --page ID" for the current content. Properties that the new content defines and the chart does not have yet are added with their default values.')
+
+    copy_parser = subparsers.add_parser('copy', parents=[edit_select_parser, edit_parser, destination_parser], help='Copy the selected charts or folders (with new IDs). Default: right after the original.', add_help=False, allow_abbrev=False)
+    copy_parser.add_argument('--name', metavar='NAME', type=str, default=None, help='The name of the copy (one item only). Default: the name of the original.')
+
+    remove_parser = subparsers.add_parser('remove', parents=[edit_select_parser, edit_parser], help='Remove the selected charts or folders, or with --input, input patterns', add_help=False, allow_abbrev=False,
+        description='Removes the selected charts or folders: "remove FILE.anf SELECTION [-r]". '
+                    'With --input, it removes input patterns instead: "remove FILE.anf --input PATTERN [--input PATTERN]...".')
+    remove_parser.add_argument('-r', dest='recursive', default=False, action='store_true', help='Also remove folders that are not empty, with their contents')
+    remove_parser.add_argument('--input', metavar='PATTERN', dest='inputs', action='append', default=[], help='Instead of charts or folders, remove an input pattern, exactly as "info" lists it. Can be repeated.')
+
+    # options of the commands that run charts
+    common_parser = argparse.ArgumentParser(parents=[chart_select_parser, workspace_parser], add_help=False, allow_abbrev=False)
     common_parser.add_argument('-D', metavar='KEY=VALUE', dest='properties', type=str, action='append', default=[], help='Extra property to pass to the chart script, format: key=value; can be repeated')
     common_parser.add_argument('-s', dest="suppress_print", default=False, action='store_true', help='Suppress `print` from chart scripts')
 
@@ -410,9 +469,460 @@ def item_label(item):
     """Returns a short description of a chart or folder for messages, e.g. 'chart id=17 "Throughput"'."""
     return f'{"chart" if isinstance(item, Chart) else "folder"} id={item.id} "{item.name}"'
 
+class ChangeReport:
+    """Collects the changes made by an editing command, and prints them as text or JSON."""
+    def __init__(self):
+        self.changes = [] # (text, data) pairs
+
+    def add(self, text, **data):
+        self.changes.append((text, data))
+
+    def print(self, args, file, out=None, dry_run=False):
+        out = out or sys.stdout
+        if args.json:
+            result = { "file": file, "changes": [data for text, data in self.changes] }
+            if dry_run:
+                result["dry_run"] = True
+            print_json(result, out)
+        else:
+            for text, data in self.changes:
+                print(text, file=out)
+            if dry_run:
+                print(f'Dry run: "{file}" was not written', file=out)
+
+def save_edited_analysis(analysis, args, report):
+    """Saves the analysis to the -o file ("-": standard output) or in place (with --dry-run: nowhere), and prints the report."""
+    file = args.out_anf or args.anf_file[0]
+    if args.dry_run:
+        report.print(args, file, dry_run=True)
+    elif args.out_anf == "-":
+        # as with -F and --script, "-" is a standard stream; the report must not mix with the file
+        sys.stdout.write(analysis.to_anf_string())
+        report.print(args, file, out=sys.stderr)
+    else:
+        analysis.to_anf_file(file, atomic=True)
+        report.print(args, file)
+
+def do_new_command(args):
+    anf_file = args.anf_file[0]
+    if os.path.exists(anf_file) and not args.force:
+        raise FileExistsError(f'"{anf_file}" already exists; use --force to overwrite it')
+    inputs = list(dict.fromkeys(args.inputs)) # remove duplicates, keep order
+    Analysis(inputs=inputs).to_anf_file(anf_file, atomic=True)
+    report = ChangeReport()
+    matcher = InputMatcher(anf_file, args)
+    matches = [matcher.match(pattern) for pattern in inputs]
+    report.add(f'Created "{anf_file}" with {len(inputs)} input(s)' + "".join(f'\n    input "{pattern}": {text}' for pattern, (n, text) in zip(inputs, matches)),
+               action="create", inputs=inputs, matched_files=[n for n, text in matches])
+    report.print(args, anf_file)
+
+class InputMatcher:
+    """
+    Tells how many result files an input pattern matches now, for the reports
+    of the commands that add inputs. Matching no files is worth a warning but
+    is not an error: an analysis may be written before the simulations are run.
+    """
+    def __init__(self, anf_file, args):
+        self.anf_dir = os.path.dirname(os.path.abspath(anf_file))
+        self.workspace = resolve_workspace(anf_file, args)
+        self.workspace.find_enclosing_project(self.anf_dir, required=False) # for workspace paths into the project of the file
+
+    def match(self, pattern):
+        """Returns (the number of matching files or None if not known, a text for the report)."""
+        try:
+            count = len(self.workspace.expand_input_pattern(pattern, self.anf_dir))
+        except Exception:
+            project = pattern[1:].split("/")[0]
+            return None, f"not checked: project '{project}' not found (see -p and -w)"
+        return count, f"matches {count} result file(s)" if count else "warning: matches no result files"
+
+def reject_options(args, options, reason):
+    """Raises an error if any of the options (pairs of an argument name and its option string) was given."""
+    given = [option for name, option in options if getattr(args, name)] # the defaults are all false: None, False, "" or []
+    if given:
+        raise ValueError(f"{', '.join(given)} cannot be used {reason}")
+
+def do_add_input_command(args):
+    """Implements "add --input"."""
+    reject_options(args, [("template_id", "TEMPLATE_ID"), ("name", "--name"), ("assignments", "-D"), ("file_assignments", "-F"),
+                          ("no_check", "--no-check"), ("folder", "--folder"), ("before", "--before"), ("after", "--after"), ("templates_path", "-I")],
+                   "together with --input, which adds inputs, not a chart")
+    anf_file = args.anf_file[0]
+    analysis = load_anf_file(anf_file)
+    report = ChangeReport()
+    matcher = InputMatcher(anf_file, args)
+    for pattern in args.inputs:
+        if pattern in analysis.inputs:
+            report.add(f'Input "{pattern}" is already there', action="unchanged", pattern=pattern)
+            continue
+        analysis.inputs.append(pattern)
+        count, text = matcher.match(pattern)
+        report.add(f'Added input "{pattern}" ({text})', action="add_input", pattern=pattern, matched_files=count)
+    save_edited_analysis(analysis, args, report)
+
+def do_set_inputs_command(args):
+    """Implements "set --inputs"."""
+    reject_options(args, [("charts", "chart selectors"), ("i", "-i"), ("n", "-n"), ("ids", "--id"), ("select_all", "--all"),
+                          ("assignments", "-D"), ("file_assignments", "-F"), ("no_check", "--no-check"), ("resets", "--reset"), ("reset_all", "--reset-all"), ("unsets", "--unset"),
+                          ("name", "--name"), ("script_file", "--script"), ("page_files", "--page"), ("update_from_template", "--update-from-template"),
+                          ("templates_path", "-I")],
+                   "together with --inputs, which replaces the inputs, and changes no charts or folders")
+    anf_file = args.anf_file[0]
+    analysis = load_anf_file(anf_file)
+    new_inputs = list(dict.fromkeys(args.inputs)) # without duplicates, in order
+    report = ChangeReport()
+    matcher = InputMatcher(anf_file, args)
+    for pattern in analysis.inputs:
+        if pattern not in new_inputs:
+            report.add(f'Removed input "{pattern}"', action="remove_input", pattern=pattern)
+    for pattern in new_inputs:
+        if pattern not in analysis.inputs:
+            count, text = matcher.match(pattern)
+            report.add(f'Added input "{pattern}" ({text})', action="add_input", pattern=pattern, matched_files=count)
+    if analysis.inputs == new_inputs:
+        report.add("The inputs are already the given ones", action="unchanged")
+    elif not report.changes:
+        report.add("Changed the order of the inputs", action="reorder_inputs", inputs=new_inputs)
+    analysis.inputs[:] = new_inputs
+    save_edited_analysis(analysis, args, report)
+
+def do_remove_input_command(args):
+    """Implements "remove --input"."""
+    reject_options(args, [("charts", "chart selectors"), ("i", "-i"), ("n", "-n"), ("ids", "--id"), ("select_all", "--all"), ("recursive", "-r")],
+                   "together with --input, which removes inputs, not charts or folders")
+    anf_file = args.anf_file[0]
+    analysis = load_anf_file(anf_file)
+    report = ChangeReport()
+    for pattern in dict.fromkeys(args.inputs): # without duplicates, in order
+        if pattern not in analysis.inputs:
+            raise LookupError(f'"{anf_file}" has no input "{pattern}"{did_you_mean(pattern, analysis.inputs)} (see the "info" command)')
+        analysis.inputs.remove(pattern)
+        report.add(f'Removed input "{pattern}"', action="remove_input", pattern=pattern)
+    save_edited_analysis(analysis, args, report)
+
+def select_for_editing(args, analysis, all_charts):
+    """Selects charts and folders for an editing command: an empty selection is an error."""
+    items = select_items(args, analysis, all_charts)
+    if not items:
+        raise ValueError(f'"{args.command}" needs a selection: chart indices, name substrings, --id, or --all')
+    return items
+
 def require_single_item(items, option, chart_only=False):
     if len(items) != 1 or (chart_only and not isinstance(items[0], Chart)):
         raise ValueError(f"{option} needs exactly one {'chart' if chart_only else 'chart or folder'} selected, got: {', '.join(item_label(item) for item in items)}")
+
+class InputReader:
+    """Reads the files given with -F and --script; "-" is standard input, which can be read only once."""
+    def __init__(self):
+        self.stdin_used = False
+
+    def read(self, file, option):
+        if file == "-":
+            if self.stdin_used:
+                raise ValueError(f"Standard input can only be read once, but {option} also wants to read it")
+            self.stdin_used = True
+            return sys.stdin.read()
+        with open(file, encoding="utf-8") as f:
+            return f.read()
+
+def split_assignment(s, option):
+    """Splits KEY=VALUE. Unlike split_keyvalue(), the value is kept as it is, with its whitespace."""
+    key, sep, value = s.partition("=")
+    if not sep or not key.strip():
+        raise ValueError(f"Invalid syntax '{s}' in a {option} option, KEY=VALUE expected")
+    return key.strip(), value
+
+def parse_assignments(args, input_reader):
+    """Returns the property assignments of -D and -F options, as an ordered dict."""
+    assignments = {}
+    def add(key, value):
+        if key in assignments:
+            raise ValueError(f"Property '{key}' is assigned more than once")
+        assignments[key] = value
+    for s in args.assignments:
+        add(*split_assignment(s, "-D"))
+    for s in args.file_assignments:
+        key, file = split_assignment(s, "-F")
+        add(key, input_reader.read(file, f"-F {key}"))
+    return assignments
+
+def validate_assignments(chart, assignments, no_check, subject=None):
+    """
+    Checks the assignments against the chart's own dialog pages (see
+    check_property_assignments()); --no-check skips the check. The subject
+    names the chart in the error messages; default: its ID and name.
+    """
+    if no_check:
+        return
+    subject = subject or item_label(chart)
+    try:
+        chart.check_property_assignments(assignments)
+    except PropertyError as e:
+        if e.problem == "invalid":
+            raise ValueError(f"{subject}: {e}; use --no-check to set it anyway")
+        raise LookupError(f"{subject} has no property '{e.key}'{did_you_mean(e.key, e.candidates)}; use --no-check to add it anyway")
+
+def validate_resets_and_unsets(chart, reset_keys, unset_keys, no_check):
+    """Returns the defaults of the properties to reset; raises an error if one cannot be reset, or one of the others cannot be removed."""
+    try:
+        defaults = chart.get_default_property_values(reset_keys)
+        chart.check_property_removal(unset_keys, allow_defined=no_check)
+    except PropertyError as e:
+        if e.problem == "no_default":
+            raise LookupError(f"{item_label(chart)}: property '{e.key}' has no default, its dialog pages do not define it{did_you_mean(e.key, e.candidates)}")
+        if e.problem == "missing":
+            raise LookupError(f"{item_label(chart)} has no property '{e.key}'{did_you_mean(e.key, e.candidates)}")
+        raise ValueError(f"{item_label(chart)}: property '{e.key}' is defined by the dialog pages, and the chart script may fail without it; "
+                         f"use --reset to set it back to its default, or --no-check to remove it anyway")
+    return defaults
+
+def resolve_destination(args, analysis, moving=()):
+    """
+    Returns the (folder, before, after) triplet given by --folder, --before
+    and --after; None for those not given. --after is also expressed with
+    the other two, as the library takes them: the folder is that of the
+    --after item, and before is the item that follows it (None: at the end).
+    The items in `moving` do not count as followers, because they leave
+    their places.
+    """
+    folder = None
+    if args.folder is not None:
+        if args.folder == "root":
+            folder = analysis.root_folder
+        else:
+            folder = find_item_by_id(analysis, args.folder, "--folder")
+            if not isinstance(folder, Folder):
+                raise ValueError(f"--folder {args.folder}: {item_label(folder)} is not a folder")
+    if args.before is not None and args.after is not None:
+        raise ValueError("--before and --after cannot be used together")
+    before = find_item_by_id(analysis, args.before, "--before") if args.before is not None else None
+    after = find_item_by_id(analysis, args.after, "--after") if args.after is not None else None
+    for option, item in [("--before", before), ("--after", after)]:
+        if folder is not None and item is not None and analysis.get_parent(item) is not folder:
+            raise ValueError(f"{option} {item.id}: {item_label(item)} is not in the --folder")
+    if after is not None:
+        folder = analysis.get_parent(after)
+        followers = [item for item in folder.items[folder.items.index(after)+1:] if item not in moving]
+        before = followers[0] if followers else None
+    return folder, before, after
+
+def find_item_by_id(analysis, id, option):
+    item = analysis.find_item(id)
+    if item is None:
+        raise LookupError(f'{option} {id}: no chart or folder with this ID (see the "info" command)')
+    return item
+
+def location_text(analysis, item):
+    """' in folder id=.. "..."', or '' for the top level; for messages."""
+    parent = analysis.get_parent(item)
+    return "" if parent is analysis.root_folder else " in " + item_label(parent)
+
+def folder_id_of(analysis, item):
+    parent = analysis.get_parent(item)
+    return None if parent is analysis.root_folder else parent.id
+
+def do_add_command(args):
+    if args.inputs:
+        return do_add_input_command(args)
+    if args.template_id is None:
+        raise ValueError('"add" needs a chart template ID (see the "templates" command), or --input PATTERN')
+    anf_file = args.anf_file[0]
+    analysis = load_anf_file(anf_file)
+    template = get_template(load_templates(args), args.template_id)
+    folder, before, after = resolve_destination(args, analysis)
+    assignments = parse_assignments(args, InputReader())
+
+    chart = template.create_chart(name=args.name)
+    validate_assignments(chart, assignments, args.no_check, subject=f"chart template {template.id}")
+    chart.properties.update(assignments)
+    analysis.insert_item(chart, folder, before)
+
+    report = ChangeReport()
+    report.add(f"Added {item_label(chart)} ({template.id}){location_text(analysis, chart)}",
+               action="add", kind="chart", id=chart.id, name=chart.name, template=template.id,
+               folder_id=folder_id_of(analysis, chart), properties=assignments)
+    save_edited_analysis(analysis, args, report)
+
+def parse_page_files(args, input_reader):
+    """Returns the contents given with --page ID=FILE options, as an ordered dict of page ID to content."""
+    contents = {}
+    for s in args.page_files:
+        id, file = split_assignment(s, "--page")
+        if id in contents:
+            raise ValueError(f"Dialog page '{id}' is given more than once")
+        contents[id] = input_reader.read(file, f"--page {id}")
+    return contents
+
+def check_xswt(content, what):
+    """Raises an error if the content is not a dialog page description (XSWT); empty content is accepted."""
+    try:
+        check_dialog_page_content(content)
+    except ValueError as e:
+        raise ValueError(f"{what}: {e}")
+
+def report_added_properties(chart, added, report, reason):
+    """Reports the properties that were added to the chart (a dictionary)."""
+    for key, value in added.items():
+        report.add(f"{item_label(chart)}: added property {key} = {json.dumps(value, ensure_ascii=False)} ({reason})",
+                   action="add_property", id=chart.id, key=key, value=value)
+
+def update_from_template(chart, template, report, skip=()):
+    """Updates the chart to the template (see ChartTemplate.update_chart()), and reports the changes."""
+    update = template.update_chart(chart, skip=skip)
+    changed = [what for what, is_changed in [("the script", update.script_changed), ("the dialog pages", update.pages_changed)] if is_changed]
+    if changed:
+        text = f"{item_label(chart)}: replaced {' and '.join(changed)} with those of template {template.id}"
+    else:
+        text = f"{item_label(chart)}: the script and the dialog pages are already those of template {template.id}"
+    report.add(text, action="update_from_template", id=chart.id, template=template.id,
+               script_changed=update.script_changed, pages_changed=update.pages_changed)
+    report_added_properties(chart, update.added_properties, report, f"defined by template {template.id}")
+    leftover = update.leftover_properties
+    if leftover:
+        report.add(f"{item_label(chart)}: {len(leftover)} properties are not defined by the dialog pages of template {template.id}, and are kept: "
+                   f"{', '.join(leftover)} (\"set --unset\" removes them)", action="leftover_properties", id=chart.id, keys=leftover)
+
+def do_set_command(args):
+    if args.inputs:
+        return do_set_inputs_command(args)
+    anf_file = args.anf_file[0]
+    analysis = load_anf_file(anf_file)
+    items = select_for_editing(args, analysis, analysis.collect_charts())
+    input_reader = InputReader()
+    assignments = parse_assignments(args, input_reader)
+    page_contents = parse_page_files(args, input_reader)
+
+    if not assignments and not args.resets and not args.reset_all and not args.unsets and args.name is None and args.script_file is None and not page_contents and not args.update_from_template:
+        raise ValueError("Nothing to set: use -D, -F, --reset, --reset-all, --unset, --name, --script, --page or --update-from-template; or --inputs")
+    if args.reset_all and args.resets:
+        raise ValueError("--reset cannot be combined with --reset-all, which resets all properties")
+    if args.name is not None:
+        require_single_item(items, "--name")
+    if args.script_file is not None:
+        require_single_item(items, "--script", chart_only=True)
+    if page_contents:
+        require_single_item(items, "--page", chart_only=True)
+    if args.update_from_template:
+        conflicting = [option for option, given in [("--script", args.script_file is not None), ("--page", page_contents)] if given]
+        if conflicting:
+            raise ValueError(f"--update-from-template cannot be combined with {' and '.join(conflicting)}: it replaces the script and the dialog pages")
+    for key in args.resets:
+        if key in assignments:
+            raise ValueError(f"Property '{key}' is both assigned and reset")
+    for key in args.unsets:
+        if key in assignments or key in args.resets:
+            raise ValueError(f"Property '{key}' is both {'assigned' if key in assignments else 'reset'} and removed")
+    folders = [item for item in items if isinstance(item, Folder)]
+    if folders and (assignments or args.resets or args.reset_all or args.unsets or args.update_from_template):
+        raise ValueError(f"Folders have no properties or templates: {', '.join(item_label(f) for f in folders)}")
+
+    report = ChangeReport()
+
+    # The script and the dialog pages first, because the pages decide which
+    # properties can be set and reset. The changes are made in memory only:
+    # nothing is saved if a later check fails.
+    if args.update_from_template:
+        charts = [item for item in items if isinstance(item, Chart)]
+        without_template = [chart for chart in charts if not chart.template]
+        if without_template:
+            raise ValueError(f"No template to update from: {', '.join(item_label(chart) for chart in without_template)}")
+        templates = load_templates(args)
+        chart_templates = [(chart, get_template(templates, chart.template)) for chart in charts] # all found before any change
+        for chart, template in chart_templates:
+            update_from_template(chart, template, report, skip=assignments.keys())
+    if page_contents:
+        chart = items[0]
+        for id, content in page_contents.items():
+            page = find_dialog_page(chart, id)
+            check_xswt(content, f"--page {id}")
+            page.content = content
+            report.add(f'{item_label(chart)}: replaced dialog page {page.id} "{page.label}"', action="set_page", id=chart.id, page=page.id)
+        defaults = { key: info.default for key, info in chart.get_property_info().items() }
+        report_added_properties(chart, chart.add_missing_properties(defaults, skip=assignments.keys()), report, "defined by the new dialog page")
+
+    # check the property changes before making them
+    defaults = {}
+    for chart in [item for item in items if isinstance(item, Chart)]:
+        validate_assignments(chart, assignments, args.no_check)
+        defaults[chart] = validate_resets_and_unsets(chart, args.resets, args.unsets, args.no_check)
+        if args.reset_all:
+            defaults[chart] = chart.get_default_property_values(skip=list(assignments) + args.unsets) # only those that change
+    script = input_reader.read(args.script_file, "--script") if args.script_file is not None else None
+
+    for item in items:
+        if isinstance(item, Chart):
+            for key, value in list(assignments.items()) + list(defaults[item].items()):
+                old_value = item.properties.get(key)
+                item.properties[key] = value
+                verb = "set" if key in assignments else "reset"
+                was = f" (was {json.dumps(old_value, ensure_ascii=False)})" if old_value is not None else " (new property)"
+                report.add(f"{item_label(item)}: {verb} {key} = {json.dumps(value, ensure_ascii=False)}{was}",
+                           action=verb, id=item.id, key=key, value=value, old_value=old_value)
+            for key in dict.fromkeys(args.unsets):
+                old_value = item.properties.pop(key)
+                report.add(f"{item_label(item)}: removed property {key} (was {json.dumps(old_value, ensure_ascii=False)})",
+                           action="unset", id=item.id, key=key, old_value=old_value)
+            if args.reset_all:
+                kept = [key for key in item.get_undefined_properties() if key not in assignments]
+                if not defaults[item]:
+                    report.add(f"{item_label(item)}: all properties already have their default values", action="unchanged", id=item.id)
+                if kept:
+                    report.add(f"{item_label(item)}: kept {len(kept)} properties that have no default (the dialog pages do not define them): {', '.join(kept)}",
+                               action="keep", id=item.id, keys=kept)
+        if args.name is not None:
+            report.add(f'{item_label(item)}: renamed to "{args.name}"', action="rename", id=item.id, name=args.name, old_name=item.name)
+            item.name = args.name
+        if script is not None:
+            item.script = script
+            report.add(f"{item_label(item)}: replaced the chart script", action="set_script", id=item.id)
+    save_edited_analysis(analysis, args, report)
+
+def do_copy_command(args):
+    anf_file = args.anf_file[0]
+    analysis = load_anf_file(anf_file)
+    items = select_for_editing(args, analysis, analysis.collect_charts())
+    if args.name is not None:
+        require_single_item(items, "--name")
+    folder, before, after = resolve_destination(args, analysis)
+
+    report = ChangeReport()
+    for item in items:
+        copy = item.copy()
+        if args.name is not None:
+            copy.name = args.name
+        if folder is None and before is None:
+            # right after the original
+            siblings = analysis.get_parent(item).items
+            index = siblings.index(item)
+            next_item = siblings[index + 1] if index + 1 < len(siblings) else None
+            analysis.insert_item(copy, analysis.get_parent(item), next_item)
+        else:
+            analysis.insert_item(copy, folder, before)
+        report.add(f"Copied {item_label(item)} to {item_label(copy)}{location_text(analysis, copy)}",
+                   action="copy", kind="chart" if isinstance(item, Chart) else "folder", id=item.id, new_id=copy.id,
+                   name=copy.name, folder_id=folder_id_of(analysis, copy))
+    save_edited_analysis(analysis, args, report)
+
+def do_remove_command(args):
+    if args.inputs:
+        return do_remove_input_command(args)
+    anf_file = args.anf_file[0]
+    analysis = load_anf_file(anf_file)
+    items = select_for_editing(args, analysis, analysis.collect_charts())
+    for item in items:
+        if isinstance(item, Folder) and item.items and not args.recursive:
+            raise ValueError(f"{item_label(item)} is not empty; use -r to remove it with its contents")
+
+    report = ChangeReport()
+    for item in items:
+        if analysis.get_item_path(item) is None:
+            continue # already removed with a folder that contains it
+        contents = analysis.collect_items(item) if isinstance(item, Folder) else []
+        analysis.remove_item(item)
+        report.add(f"Removed {item_label(item)}" + (f" with its contents ({len(contents)} item(s))" if contents else ""),
+                   action="remove", kind="chart" if isinstance(item, Chart) else "folder", id=item.id,
+                   removed_ids=[i.id for i in contents])
+    save_edited_analysis(analysis, args, report)
 
 def item_to_json(analysis, item, all_charts):
     """Returns a dict that describes the chart or folder, for JSON output."""
@@ -599,6 +1109,11 @@ COMMAND_HANDLERS = {
     "imageexport": do_chart_running_command,
     "dataexport": do_chart_running_command,
     "templates": do_templates_command,
+    "new": do_new_command,
+    "add": do_add_command,
+    "set": do_set_command,
+    "copy": do_copy_command,
+    "remove": do_remove_command,
 }
 
 COMMANDS = list(COMMAND_HANDLERS.keys())
@@ -609,7 +1124,8 @@ def exit_on_closed_stdout():
     after it has read enough lines. Python ignores SIGPIPE, so writing to the
     closed pipe raises BrokenPipeError instead of terminating the process, as it
     would terminate a C program. That is not an error of the command: the reader
-    got the output it wanted. The exit code is that of a process killed by SIGPIPE
+    got the output it wanted, and the editing commands have saved the file before
+    printing their report. The exit code is that of a process killed by SIGPIPE
     (128+13). Standard output is redirected to the null device first, so that
     flushing it at interpreter shutdown does not fail again (see "Note on SIGPIPE"
     in the documentation of Python's signal module).
