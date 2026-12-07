@@ -7,6 +7,7 @@ This script can load .anf files and execute the chart scripts in them, independe
 import os
 import re
 import sys
+import json
 import difflib
 import argparse
 from argparse import RawTextHelpFormatter
@@ -38,9 +39,11 @@ def parse_command_line():
     chart_select_parser.add_argument('anf_file', metavar='FILE.anf', type=str, nargs=1, default="", help='The Analysis (.anf) file')
     chart_select_parser.add_argument('-i', metavar='INDICES', type=str, action='append', default=[], help='Selects charts with the given indices, example: 1,3,6-10 (see "info" command); can be repeated')
     chart_select_parser.add_argument('-n', metavar='SUBSTRING', type=str, action='append', default=[], help='Select charts that have the given substring in their names/paths; can be repeated')
-    chart_select_parser.add_argument('charts', metavar='SELECTOR', type=str, nargs="*", default="", help='Select charts to operate on. Accepts any number of both index ranges (like -i) and name/path substrings (like -n).')
+    chart_select_parser.add_argument('--id', metavar='ID[,ID...]', dest='ids', action='append', default=[], help='Selects charts or folders by ID (see "info" command); can be repeated. IDs do not change when other items are added or removed, unlike indices.')
+    chart_select_parser.add_argument('charts', metavar='SELECTOR', type=str, nargs="*", default="", help='Select charts to operate on. Accepts any number of index ranges (like -i), name/path substrings (like -n), and IDs written as id=ID (like --id; the form that "info" prints).')
 
-    info_parser = subparsers.add_parser('info', parents=[chart_select_parser], help='(default) Info about the analysis file', add_help=False, allow_abbrev=False)
+    info_parser = subparsers.add_parser('info', parents=[chart_select_parser], help='(default) Info about the analysis file: inputs, and charts and folders with their indices and IDs', add_help=False, allow_abbrev=False)
+    info_parser.add_argument('--json', default=False, action='store_true', help='Print the information as JSON')
 
     common_parser = argparse.ArgumentParser(parents=[chart_select_parser], add_help=False, allow_abbrev=False)
     common_parser.add_argument('-p', metavar='PROJECT=DIR', type=str, action='append', default=[], help='Adds a workspace path to filesystem directory mapping (format: "/project=."); can be repeated')
@@ -133,19 +136,64 @@ def did_you_mean(word, possibilities):
     return "; did you mean " + " or ".join(f"'{m}'" for m in matches) + "?" if matches else ""
 
 def do_info_command(args):
-    anf_file, analysis, all_charts, selected_charts = load_and_select_charts(args)
+    anf_file = args.anf_file[0]
+    analysis = load_anf_file(anf_file)
+    all_charts = analysis.collect_charts()
+    all_items = analysis.collect_items()
+    selected_items = select_items(args, analysis, all_charts)
+    is_all = not selected_items
+    if is_all:
+        selected_items = all_items
+    listed_items = [item for item in all_items if item in selected_items] # in document order
+
+    if args.json:
+        print_json({
+            "file": anf_file,
+            "inputs": analysis.inputs,
+            "items": [item_to_json(analysis, item, all_charts) for item in listed_items]
+        })
+        return
+
     print(anf_file + ":\n")
     print(f"Inputs:\n")
     for i, input in enumerate(analysis.inputs):
         print(f'\t"{input}"')
     print()
-    if selected_charts == all_charts:
+    what = "items" if len(all_items) != len(all_charts) else "charts"
+    if is_all:
         print(f'Charts:\n')
     else:
-        print(f'{len(selected_charts)} of {len(all_charts)} charts selected:\n')
-    for i, chart in enumerate(all_charts):
-        if chart in selected_charts:
-            print(f'\t{i}\t{chart.type}\t"{analysis.get_item_path_as_string(chart)}"')
+        print(f'{len(listed_items)} of {len(all_items)} {what} selected:\n')
+    for item in listed_items:
+        path = analysis.get_item_path_as_string(item)
+        if isinstance(item, Chart):
+            print(f'\t{all_charts.index(item)}\tid={item.id}\t{item.type}\t{item.template or "-"}\t"{path}"')
+        else:
+            print(f'\t-\tid={item.id}\tFOLDER\t-\t"{path}"')
+
+def item_label(item):
+    """Returns a short description of a chart or folder for messages, e.g. 'chart id=17 "Throughput"'."""
+    return f'{"chart" if isinstance(item, Chart) else "folder"} id={item.id} "{item.name}"'
+
+def item_to_json(analysis, item, all_charts):
+    """Returns a dict that describes the chart or folder, for JSON output."""
+    path = analysis.get_item_path(item)
+    parent = path[-2]
+    result = {
+        "kind": "chart" if isinstance(item, Chart) else "folder",
+        "id": item.id,
+        "name": item.name,
+        "path": [segment.name for segment in path[1:]],
+        "folder_id": None if parent is analysis.root_folder else parent.id,
+    }
+    if isinstance(item, Chart):
+        result["index"] = all_charts.index(item)
+        result["type"] = item.type
+        result["template"] = item.template
+    return result
+
+def print_json(obj, out=None):
+    print(json.dumps(obj, indent=2, ensure_ascii=False), file=out or sys.stdout)
 
 def is_valid_index_range(s):
     """ Checks whether `s` is an index range, as accepted by the `-i` command line argument. """
@@ -168,13 +216,36 @@ def split_keyvalue(s, where):
     value = parts[1].strip()
     return [key,value]
 
-def select_charts(args, analysis, all_charts):
+def select_items(args, analysis, all_charts):
+    """
+    Returns the charts and folders selected by the command line arguments,
+    without duplicates: those selected by index and by name first, then those
+    selected by ID (--id, or "id=N" as a plain argument). Returns an empty
+    list if there are no selectors; the caller decides what that means.
+    """
+    selected_items = select_charts(args, analysis, all_charts, select_all_if_none=False)
+    ids = [id.strip() for ids in args.ids for id in ids.split(",") if id.strip()]
+    for selector in args.charts:
+        if selector.startswith("id="): # the form that "info" and the reports of the editing commands print
+            if not selector[3:].strip():
+                raise ValueError(f"Invalid selector '{selector}': an ID is expected after 'id='")
+            ids.append(selector[3:].strip())
+    for id in ids:
+        item = analysis.find_item(id)
+        if item is None:
+            raise LookupError(f'No chart or folder with ID {id} (see the "info" command)')
+        selected_items.append(item)
+    return list(dict.fromkeys(selected_items)) # remove duplicates, keep order
+
+def select_charts(args, analysis, all_charts, select_all_if_none=True):
     selected_charts = []
 
     indices = list(args.i)
     names = list(args.n)
 
     for chart in args.charts:
+        if chart.startswith("id="):
+            continue # select_items() handles them
         if is_valid_index_range(chart):
             indices.append(chart)
         else:
@@ -192,7 +263,7 @@ def select_charts(args, analysis, all_charts):
             raise LookupError(f'String "{chart_name}" does not occur in any chart\'s name or path')
         selected_charts += matching_charts
 
-    if not selected_charts:
+    if not selected_charts and select_all_if_none:
         selected_charts = all_charts
 
     return selected_charts
@@ -224,8 +295,23 @@ def load_and_select_charts(args):
     analysis = load_anf_file(anf_file)
 
     all_charts = analysis.collect_charts()
-    selected_charts = select_charts(args, analysis, all_charts)
+    items = select_items(args, analysis, all_charts)
+    if not items:
+        return anf_file, analysis, all_charts, all_charts
+    selected_charts = charts_of(items)
+    if not selected_charts:
+        raise ValueError(f"The selected folders contain no charts: {', '.join(item_label(item) for item in items)}")
     return anf_file, analysis, all_charts, selected_charts
+
+def charts_of(items):
+    """Returns the charts among the items, with folders replaced by the charts in them."""
+    charts = []
+    for item in items:
+        if isinstance(item, Folder):
+            charts += [c for c in charts_of(item.items) if c not in charts]
+        elif item not in charts:
+            charts.append(item)
+    return charts
 
 def do_chart_running_command(args):
     """Implements the run, imageexport and dataexport commands."""

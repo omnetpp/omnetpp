@@ -74,6 +74,33 @@ r = expect_ok(charttool("info", aloha_anf, "-i", "0", "3"), "chart selectors aft
 check("2 of 6 charts selected" in r.stdout, f"chart selectors after an option: {r.stdout}")
 
 fixture = make_fixture(os.path.join(WORK_DIR, "fixture.anf"))
+c1, f1, c2, f2, c3, c4 = ids_of(fixture)
+
+#
+# info
+#
+r = expect_ok(charttool("info", "fixture.anf"), "info")
+check(f'\t0\tid={c1}\tMATPLOTLIB\tbarchart_mpl\t"Utilization"' in r.stdout, f"info shows index, ID, type, template, path: {r.stdout}")
+check(f'\t-\tid={f2}\tFOLDER\t-\t"Outer / Inner"' in r.stdout, "info shows folders")
+check(f'\t2\tid={c3}\tMATPLOTLIB\tbarchart_mpl\t"Outer / Inner / Nothing"' in r.stdout, "info shows charts in folders with their paths")
+
+r = expect_ok(charttool("info", "fixture.anf", "--id", f"{c4},{f1}"), "info --id")
+check("2 of 6 items selected" in r.stdout and f"id={c4}" in r.stdout and f"id={f1}" in r.stdout and f"id={c2}" not in r.stdout, f"info --id selects charts and folders: {r.stdout}")
+expect_error(charttool("info", "fixture.anf", "--id", "12345678"), "No chart or folder with ID 12345678", "info --id with an unknown ID")
+
+r = expect_ok(charttool("info", "fixture.anf", "--json"), "info --json")
+info = json.loads(r.stdout)
+check(info["inputs"] == fixture.inputs, "info --json: inputs")
+check([i["id"] for i in info["items"]] == [c1, f1, c2, f2, c3, c4], "info --json: items in document order")
+check(info["items"][4] == {"kind": "chart", "id": c3, "name": "Nothing", "path": ["Outer", "Inner", "Nothing"], "folder_id": f2,
+                           "index": 2, "type": "MATPLOTLIB", "template": "barchart_mpl"}, f"info --json: a chart: {info['items'][4]}")
+check(info["items"][1] == {"kind": "folder", "id": f1, "name": "Outer", "path": ["Outer"], "folder_id": None}, f"info --json: a folder: {info['items'][1]}")
+
+# a folder selected for running/exporting stands for the charts in it
+# ("Nothing" fails because its filter selects nothing)
+r = charttool("dataexport", "fixture.anf", "--id", f1, "-d", "export")
+check(r.stdout.count("Exporting") == 2 and '"Collisions"' in r.stdout and '"Nothing"' in r.stdout, f"dataexport of a folder exports its charts: {r.stdout}")
+check(os.path.isfile(os.path.join(WORK_DIR, "export", "Collisions.csv")), "dataexport --id FOLDER: exported file")
 
 # the general options (-g, -v, -l) are accepted before the command, too; also with the default command
 plain = expect_ok(charttool("info", "fixture.anf"), "info").stdout
