@@ -53,6 +53,45 @@ class ChartTemplate:
         """
         return chartproperties.collect_property_info(self.dialog_pages)
 
+    def script_matches(self, chart):
+        """
+        Returns whether the script of the chart is the same as that of this
+        template. A difference does not tell whether the chart was edited or
+        the template has changed since the chart was created from it.
+        """
+        return chart.script == self.script
+
+    def dialog_pages_match(self, chart):
+        """
+        Returns whether the dialog pages of the chart (their IDs, labels,
+        content and order) are the same as those of this template. See
+        `script_matches()`.
+        """
+        return [(p.id, p.label, p.content) for p in chart.dialog_pages] == [(p.id, p.label, p.content) for p in self.dialog_pages]
+
+    def update_chart(self, chart, skip=()):
+        """
+        Updates a chart to this template: replaces the script and the dialog
+        pages of the chart with those of the template, and adds the properties
+        that the template defines and the chart does not have, with their
+        default values (except those whose keys are in `skip`). The values of
+        the existing properties are kept. The script and the pages are
+        replaced together, because a newer script may read properties that
+        only the newer pages define.
+
+        Returns a `TemplateUpdate` that tells what was changed.
+        """
+        update = TemplateUpdate()
+        if not self.script_matches(chart):
+            chart.script = self.script
+            update.script_changed = True
+        if not self.dialog_pages_match(chart):
+            chart.dialog_pages = [analysis.DialogPage(p.id, p.label, p.content) for p in self.dialog_pages]
+            update.pages_changed = True
+        update.added_properties = chart.add_missing_properties(self.properties, skip=skip)
+        update.leftover_properties = [key for key in chart.get_undefined_properties() if key not in skip]
+        return update
+
     def create_chart(self, id:int=None, name:str=None, props=None):
         """
         Creates and returns a chart object (`org.omnetpp.scave.Chart`) from
@@ -83,6 +122,28 @@ class ChartTemplate:
 
 # The result type names in the order the IDE writes them (ScaveModelUtil.getResultTypesAsStringList())
 _RESULT_TYPES = ["parameter", "scalar", "vector", "statistics", "histogram"]
+
+class TemplateUpdate:
+    """
+    What `ChartTemplate.update_chart()` changed in a chart. Attributes:
+
+    - `script_changed`, `pages_changed` (bool): Whether the script and the
+      dialog pages of the chart differed from those of the template.
+    - `added_properties` (dict): The properties that were added to the chart,
+      with their values.
+    - `leftover_properties` (list of strings): The keys of the properties of
+      the chart that the dialog pages of the template do not define. They are
+      kept, because the chart script may read them.
+    """
+    def __init__(self):
+        self.script_changed = False
+        self.pages_changed = False
+        self.added_properties = {}
+        self.leftover_properties = []
+
+    def __repr__(self):
+        return (f"TemplateUpdate(script_changed={self.script_changed}, pages_changed={self.pages_changed}, "
+                f"added_properties={self.added_properties}, leftover_properties={self.leftover_properties})")
 
 def _normalize_result_types(result_types):
     """

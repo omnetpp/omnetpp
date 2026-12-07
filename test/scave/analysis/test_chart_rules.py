@@ -32,6 +32,32 @@ def expect_property_error(action, problem, key, what):
 templates = load_chart_templates()
 template = templates["linechart_mpl"]
 
+def old_chart():
+    """A chart as an older version of the template made it: another script, no "Unit:" fields, no unit properties."""
+    chart = template.create_chart(name="Old", props={"title": "Mine"})
+    chart.script = "print('old')\n"
+    chart.dialog_pages = [DialogPage(p.id, p.label, re.sub(r'\s*<label text="Unit:"/>\s*<text x:id="[xy]axis_unit".*?</text>', "", p.content, flags=re.DOTALL))
+                          for p in chart.dialog_pages]
+    del chart.properties["xaxis_unit"], chart.properties["yaxis_unit"]
+    chart.properties["leftover"] = "1"
+    return chart
+
+#
+# ChartTemplate.update_chart()
+#
+chart = old_chart()
+update = template.update_chart(chart)
+check(update.script_changed and update.pages_changed, f"update_chart(): what changed: {update}")
+check(update.added_properties == {"xaxis_unit": "", "yaxis_unit": ""} and update.leftover_properties == ["leftover"], f"update_chart(): properties: {update}")
+check(chart.script == template.script and [p.content for p in chart.dialog_pages] == [p.content for p in template.dialog_pages], "update_chart(): script and pages")
+check(chart.properties["title"] == "Mine" and chart.properties["yaxis_unit"] == "" and chart.properties["leftover"] == "1", "update_chart() keeps the values and the leftover")
+check(chart.dialog_pages[0] is not template.dialog_pages[0], "update_chart() copies the dialog pages")
+update = template.update_chart(chart)
+check(not update.script_changed and not update.pages_changed and update.added_properties == {}, f"update_chart() of an up-to-date chart: {update}")
+chart = old_chart()
+update = template.update_chart(chart, skip=["yaxis_unit", "leftover"])
+check(update.added_properties == {"xaxis_unit": ""} and update.leftover_properties == [] and "yaxis_unit" not in chart.properties, f"update_chart(skip): {update}")
+
 #
 # defaults, and properties that the dialog pages do not define
 #
