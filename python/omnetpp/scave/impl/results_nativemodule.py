@@ -73,6 +73,28 @@ def get_serial() -> int:
     return _serial_base + _global_rfm.getSerial()
 
 
+def count_items(filter_expression : str, include_fields : bool = False) -> Dict[str, int]:
+    """
+    Returns how many result items of the loaded inputs match the filter
+    expression, per result type: a dictionary with the keys "parameter",
+    "scalar", "vector", "statistics", "histogram". With `include_fields`,
+    the fields of statistics and histograms (e.g. "foo:mean") are also
+    counted as scalars, like `get_scalars(include_fields=True)` returns them.
+    Only the result file indices are used; vector data are not read, and no
+    DataFrames are built. Raises an exception if the filter expression is
+    invalid.
+    """
+    rfm = _global_rfm
+    items_by_type = {
+        "parameter": rfm.getAllParameters(),
+        "scalar": rfm.getAllScalars(include_fields),
+        "vector": rfm.getAllVectors(),
+        "statistics": rfm.getAllStatistics(),
+        "histogram": rfm.getAllHistograms()
+    }
+    return { type: rfm.filterIDList(items, filter_expression).size() for type, items in items_by_type.items() }
+
+
 def _collect_results(rfm : sb.ResultFileManager, filter_expression : str, include_fields_as_scalars : bool, vector_start_time : float, vector_end_time : float) -> pd.DataFrame:
     results = rfm.getAllItems(include_fields_as_scalars)
     results = rfm.filterIDList(results, filter_expression)
