@@ -79,7 +79,16 @@ def parse_command_line():
             and not argv[0].startswith("-") and argv[0].endswith(".anf"):
         argv = ["info"] + argv
 
-    args = parser.parse_args(argv)
+    # The command's parser is called with parse_intermixed_args(), so that chart
+    # selectors may also come after options (e.g. "info x.anf -i 0 3"); with
+    # parse_args(), argparse assigns the selectors (nargs="*") an empty list at
+    # the first option, and rejects the later ones. parse_intermixed_args()
+    # does not support subparsers, hence the dispatch here.
+    if argv and argv[0] in subparsers.choices:
+        args = subparsers.choices[argv[0]].parse_intermixed_args(argv[1:])
+        args.command = argv[0]
+    else:
+        args = parser.parse_args(argv)
 
     if not args.command:
         parser.print_help()

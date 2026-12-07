@@ -44,6 +44,8 @@ os.makedirs(WORK_DIR)
 #
 aloha_anf = os.path.join(RESULTFILES_DIR, "PureAlohaExperiment.anf")
 expect_error(charttool("info", aloha_anf, "0", "nonexistent"), 'String "nonexistent" does not occur', "a name substring that matches nothing, after one that matches")
+r = expect_ok(charttool("info", aloha_anf, "-i", "0", "3"), "chart selectors after an option")
+check("2 of 6 charts selected" in r.stdout, f"chart selectors after an option: {r.stdout}")
 
 def script_chart(name, script):
     chart = load_chart_templates()["barchart_mpl"].create_chart(name=name)
