@@ -8,6 +8,7 @@ is also available as `omnetpp.scave.analysis.Workspace`.
 import logging
 import os
 import xml.dom.minidom as minidom
+import omnetpp.scave.impl.results_nativemodule as results_module
 
 __all__ = ["Workspace"]
 
@@ -233,6 +234,18 @@ class Workspace:
             return os.path.join(project_loc, *rest)
         else:
             return wspath # part is relative to current working directory
+
+    def expand_input_pattern(self, pattern, wd):
+        """
+        Returns the result files that an input pattern of an analysis stands
+        for at the moment, as a sorted list of filesystem paths. The pattern
+        is a workspace path (see `to_filesystem_path()`), or a path relative to
+        `wd`, the directory of the analysis file; it may name a file or a
+        directory, or be a glob pattern. Raises RuntimeError if the project of
+        a workspace path cannot be located.
+        """
+        fs_pattern = self.to_filesystem_path(pattern)
+        return results_module.expand_input_pattern(os.path.join(wd, fs_pattern))
 
     def __repr__(self):
         return f"Workspace(workspace_dir='{self.workspace_dir}', project_locations={self.project_locations})"

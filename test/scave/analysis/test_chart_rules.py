@@ -125,6 +125,46 @@ try:
 except OSError:
     pass
 
+#
+# Workspace: input patterns, and the project of a directory
+#
+os.makedirs(os.path.join(work, "ws", "proj", "res", "sub"))
+os.makedirs(os.path.join(work, "ws", "proj", "anf"))
+for name in ["a.sca", "b.sca", "a.vec"]:
+    with open(os.path.join(work, "ws", "proj", "res", name), "w") as f:
+        f.write("version 3\n")
+proj_dir, anf_dir = os.path.join(work, "ws", "proj"), os.path.join(work, "ws", "proj", "anf")
+
+workspace = Workspace(None, {"proj": proj_dir})
+check([os.path.basename(f) for f in workspace.expand_input_pattern("../res/*.sca", anf_dir)] == ["a.sca", "b.sca"], "expand_input_pattern() of a relative pattern")
+check(len(workspace.expand_input_pattern("/proj/res", anf_dir)) == 3, "expand_input_pattern() of a workspace path of a directory")
+check(workspace.expand_input_pattern("../res/*.xyz", anf_dir) == [], "expand_input_pattern() that matches nothing")
+try:
+    workspace.expand_input_pattern("/nosuchproject/res", anf_dir)
+    check(False, "expand_input_pattern() in an unknown project: no error")
+except RuntimeError:
+    pass
+
+check(Workspace().find_enclosing_project(anf_dir, required=False) is None, "no project")
+try:
+    Workspace().find_enclosing_project(anf_dir)
+    check(False, "no project, required: no error")
+except RuntimeError as e:
+    check("Could not find enclosing project" in str(e), f"no project, required: {e}")
+check(Workspace(None, {"proj": proj_dir}).find_enclosing_project(anf_dir) == "proj", "a project whose location is known")
+check(Workspace(None, {"other": work}).find_enclosing_project(anf_dir) == "other" and Workspace(None, {"other": os.path.join(work, "elsewhere")}).find_enclosing_project(anf_dir, required=False) is None,
+      "a known location must contain the directory")
+workspace = Workspace(os.path.join(work, "ws"))
+check(workspace.find_enclosing_project(anf_dir) == "proj" and workspace.get_project_location("proj") == proj_dir, "the subdirectory of the workspace")
+check(workspace.find_enclosing_project(os.path.join(work, "ws"), required=False) is None, "the workspace directory itself is in no project")
+check(workspace.get_all_referenced_projects("proj", True) == ["proj"], "a project without a .project file references no projects")
+with open(os.path.join(proj_dir, ".project"), "w") as f:
+    f.write("<projectDescription><name>realname</name></projectDescription>\n")
+check(Workspace(os.path.join(work, "ws")).find_enclosing_project(anf_dir) == "realname", "the .project file comes before the workspace directory")
+check(Workspace(None, {"outer": work}).find_enclosing_project(anf_dir) == "realname", "a .project file deeper than the known location")
+check(Workspace(None, {"mapped": proj_dir}).find_enclosing_project(anf_dir) == "mapped", "a known location as deep as the .project file")
+os.unlink(os.path.join(proj_dir, ".project"))
+
 
 shutil.rmtree(work)
 
