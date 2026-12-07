@@ -117,6 +117,12 @@ def parse_command_line():
     remove_parser.add_argument('-r', dest='recursive', default=False, action='store_true', help='Also remove folders that are not empty, with their contents')
     remove_parser.add_argument('--input', metavar='PATTERN', dest='inputs', action='append', default=[], help='Instead of charts or folders, remove an input pattern, exactly as "info" lists it. Can be repeated.')
 
+    mkfolder_parser = subparsers.add_parser('mkfolder', parents=[root_parser, edit_parser, destination_parser], help='Create a folder', add_help=False, allow_abbrev=False)
+    mkfolder_parser.add_argument('anf_file', metavar='FILE.anf', type=str, nargs=1, help='The analysis file')
+    mkfolder_parser.add_argument('name', metavar='NAME', type=str, help='The name of the folder ("set --name" renames it)')
+
+    move_parser = subparsers.add_parser('move', parents=[edit_select_parser, edit_parser, destination_parser], help='Move the selected charts or folders into another folder, or before or after another item (--folder, --before or --after is required). Several items keep their order.', add_help=False, allow_abbrev=False)
+
     # options of the commands that run charts
     common_parser = argparse.ArgumentParser(parents=[chart_select_parser, workspace_parser], add_help=False, allow_abbrev=False)
     common_parser.add_argument('-D', metavar='KEY=VALUE', dest='properties', type=str, action='append', default=[], help='Extra property to pass to the chart script, format: key=value; can be repeated')
@@ -924,6 +930,53 @@ def do_remove_command(args):
                    removed_ids=[i.id for i in contents])
     save_edited_analysis(analysis, args, report)
 
+def do_mkfolder_command(args):
+    anf_file = args.anf_file[0]
+    analysis = load_anf_file(anf_file)
+    folder, before, after = resolve_destination(args, analysis)
+    new_folder = Folder(name=args.name)
+    analysis.insert_item(new_folder, folder, before)
+
+    report = ChangeReport()
+    report.add(f"Created {item_label(new_folder)}{location_text(analysis, new_folder)}",
+               action="mkfolder", kind="folder", id=new_folder.id, name=new_folder.name, folder_id=folder_id_of(analysis, new_folder))
+    save_edited_analysis(analysis, args, report)
+
+def do_move_command(args):
+    anf_file = args.anf_file[0]
+    analysis = load_anf_file(anf_file)
+    items = select_for_editing(args, analysis, analysis.collect_charts())
+    if args.folder is None and args.before is None and args.after is None:
+        raise ValueError('"move" needs a destination: --folder, --before or --after')
+    folder, before, after = resolve_destination(args, analysis, moving=items)
+    target_folder = folder if folder is not None else analysis.get_parent(before) if before is not None else analysis.root_folder
+    target_path = [] if target_folder is analysis.root_folder else analysis.get_item_path(target_folder)
+
+    # check everything before changing anything, with messages that name the items
+    if after is None and before in items:
+        raise ValueError(f"--before {args.before}: {item_label(before)} is one of the items to move")
+    if after in items:
+        raise ValueError(f"--after {args.after}: {item_label(after)} is one of the items to move")
+    for item in items:
+        path = analysis.get_item_path(item)
+        selected_ancestors = [f for f in path[1:-1] if f in items]
+        if selected_ancestors:
+            raise ValueError(f"{item_label(item)} is inside {item_label(selected_ancestors[0])}, which is also selected; select only one of them")
+        if isinstance(item, Folder) and item in target_path:
+            raise ValueError(f"Cannot move {item_label(item)} into itself or into one of its subfolders")
+
+    # in document order, so that the items keep their order at the destination
+    document_order = analysis.collect_items()
+    report = ChangeReport()
+    for item in sorted(items, key=document_order.index):
+        analysis.move_item(item, folder, before)
+        destination = "the top level" if target_folder is analysis.root_folder else item_label(target_folder)
+        position = f", after {item_label(after)}" if after is not None else f", before {item_label(before)}" if before is not None else ""
+        report.add(f"Moved {item_label(item)} to {destination}{position}",
+                   action="move", kind="chart" if isinstance(item, Chart) else "folder", id=item.id,
+                   folder_id=folder_id_of(analysis, item), before_id=before.id if before is not None else None)
+    save_edited_analysis(analysis, args, report)
+
 def item_to_json(analysis, item, all_charts):
     """Returns a dict that describes the chart or folder, for JSON output."""
     path = analysis.get_item_path(item)
@@ -1114,6 +1167,8 @@ COMMAND_HANDLERS = {
     "set": do_set_command,
     "copy": do_copy_command,
     "remove": do_remove_command,
+    "mkfolder": do_mkfolder_command,
+    "move": do_move_command,
 }
 
 COMMANDS = list(COMMAND_HANDLERS.keys())

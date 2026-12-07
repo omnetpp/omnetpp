@@ -102,6 +102,11 @@ check(info["items"][1] == {"kind": "folder", "id": f1, "name": "Outer", "path": 
 r = charttool("dataexport", "fixture.anf", "--id", f1, "-d", "export")
 check(r.stdout.count("Exporting") == 2 and '"Collisions"' in r.stdout and '"Nothing"' in r.stdout, f"dataexport of a folder exports its charts: {r.stdout}")
 check(os.path.isfile(os.path.join(WORK_DIR, "export", "Collisions.csv")), "dataexport --id FOLDER: exported file")
+# an empty folder does not stand for all charts
+shutil.copy(os.path.join(WORK_DIR, "fixture.anf"), os.path.join(WORK_DIR, "empty_folder.anf"))
+empty_folder = json.loads(expect_ok(charttool("mkfolder", "empty_folder.anf", "Empty", "--json"), "mkfolder").stdout)["changes"][0]["id"]
+r = expect_error(charttool("dataexport", "empty_folder.anf", "--id", empty_folder, "-d", "export_empty"), "The selected folders contain no charts", "dataexport of an empty folder")
+check("Exporting" not in r.stdout and not os.path.exists(os.path.join(WORK_DIR, "export_empty")), f"dataexport of an empty folder exports nothing: {r.stdout}")
 
 #
 # show
@@ -519,6 +524,66 @@ check(load("edit.anf").find_item(f1) is None and load("edit.anf").find_item(c3) 
 r = expect_ok(charttool("remove", "edit.anf", "--all"), "remove --all")
 a = load("edit.anf")
 check(a.collect_charts() == [] and [(f.id, f.name) for f in a.collect_folders()] == [(folder_copy.id, "Outer"), (folder_copy.items[2].id, "Renamed")], "remove --all removes the charts, not the folders")
+
+#
+# mkfolder, move
+#
+tree = make_fixture(os.path.join(WORK_DIR, "tree.anf"))
+c1, f1, c2, f2, c3, c4 = ids_of(tree)
+
+r = expect_ok(charttool("mkfolder", "tree.anf", "Empty"), "mkfolder")
+empty = r.stdout.split()[2].removeprefix("id=")
+check(r.stdout == f'Created folder id={empty} "Empty"\n', f"mkfolder: output: {r.stdout!r}")
+a = load("tree.anf")
+check(a.root_folder.items[-1].id == empty and a.root_folder.items[-1].items == [], "mkfolder appends an empty folder to the top level")
+r = expect_ok(charttool("mkfolder", "tree.anf", "Sub", "--folder", f1, "--before", f2, "--json"), "mkfolder --folder --before")
+change = json.loads(r.stdout)["changes"][0]
+check(change == {"action": "mkfolder", "kind": "folder", "id": change["id"], "name": "Sub", "folder_id": f1}, f"mkfolder --json: {change}")
+sub = change["id"]
+check(names(load("tree.anf").find_item(f1)) == ["Collisions", "Sub", "Inner"], "mkfolder --before")
+
+# into an empty folder; several items keep their document order, whatever order they were selected in
+r = expect_ok(charttool("move", "tree.anf", "--id", f"{c4},{c1}", "--folder", empty), "move into an empty folder")
+check(r.stdout == f'Moved chart id={c1} "Utilization" to folder id={empty} "Empty"\nMoved chart id={c4} "Radio states" to folder id={empty} "Empty"\n', f"move: output: {r.stdout!r}")
+a = load("tree.anf")
+check(names(a.find_item(empty)) == ["Utilization", "Radio states"] and names(a.root_folder) == ["Outer", "Empty"], "move: file")
+r = expect_ok(charttool("move", "tree.anf", "--id", c4, "--before", c2), "move --before")
+check(r.stdout == f'Moved chart id={c4} "Radio states" to folder id={f1} "Outer", before chart id={c2} "Collisions"\n', f"move --before: output: {r.stdout!r}")
+check(names(load("tree.anf").find_item(f1)) == ["Radio states", "Collisions", "Sub", "Inner"], "move --before: into the folder of the --before item")
+r = expect_ok(charttool("move", "tree.anf", "--id", f2, "--folder", "root", "--json"), "move a folder to the top level")
+check(json.loads(r.stdout)["changes"] == [{"action": "move", "kind": "folder", "id": f2, "folder_id": None, "before_id": None}], f"move --json: {r.stdout}")
+check(names(load("tree.anf").root_folder) == ["Outer", "Empty", "Inner"], "move a folder: file")
+r = expect_ok(charttool("move", "tree.anf", "Radio", "--folder", "root"), "move with a chart name selector")
+check(names(load("tree.anf").root_folder) == ["Outer", "Empty", "Inner", "Radio states"], "move with a chart name selector: file")
+
+expect_unchanged_on_error("tree.anf", lambda: charttool("move", "tree.anf", "--id", c1), "needs a destination", "move without a destination")
+expect_unchanged_on_error("tree.anf", lambda: charttool("move", "tree.anf", "--folder", "root"), '"move" needs a selection', "move without a selection")
+expect_unchanged_on_error("tree.anf", lambda: charttool("move", "tree.anf", "--id", f1, "--folder", sub), "into itself or into one of its subfolders", "move a folder into its subfolder")
+expect_unchanged_on_error("tree.anf", lambda: charttool("move", "tree.anf", "--id", f1, "--folder", f1), "into itself or into one of its subfolders", "move a folder into itself")
+expect_unchanged_on_error("tree.anf", lambda: charttool("move", "tree.anf", "--id", f"{c1},{c2}", "--before", c2), "is one of the items to move", "move before a moved item")
+expect_unchanged_on_error("tree.anf", lambda: charttool("move", "tree.anf", "--id", f"{f1},{c2}", "--folder", "root"), "which is also selected", "move a folder and an item in it")
+expect_unchanged_on_error("tree.anf", lambda: charttool("move", "tree.anf", "--id", c1, "--folder", c2), "is not a folder", "move into a chart")
+expect_unchanged_on_error("tree.anf", lambda: charttool("mkfolder", "tree.anf", "X", "--before", "99999"), "no chart or folder with this ID", "mkfolder --before a missing ID")
+
+# --after: the mirror of --before, in all commands that place an item
+r = expect_ok(charttool("move", "tree.anf", "--id", c4, "--after", f1), "move --after")
+check(r.stdout == f'Moved chart id={c4} "Radio states" to the top level, after folder id={f1} "Outer"\n', f"move --after: output: {r.stdout!r}")
+check(names(load("tree.anf").root_folder) == ["Outer", "Radio states", "Empty", "Inner"], "move --after: file")
+expect_ok(charttool("move", "tree.anf", "--id", c4, "--after", f2), "move --after the last item")
+check(names(load("tree.anf").root_folder) == ["Outer", "Empty", "Inner", "Radio states"], "move --after the last item: file")
+expect_ok(charttool("move", "tree.anf", "--id", f"{c4},{c1}", "--after", c2), "move two items --after")
+check(names(load("tree.anf").find_item(f1)) == ["Collisions", "Utilization", "Radio states", "Sub"], "move two items --after: into the folder of the --after item, in document order")
+expect_ok(charttool("move", "tree.anf", "--id", c1, "--after", c2), "move an item --after the one it already follows")
+check(names(load("tree.anf").find_item(f1)) == ["Collisions", "Utilization", "Radio states", "Sub"], "move an item --after the one it already follows: file")
+expect_ok(charttool("mkfolder", "tree.anf", "After", "--after", c2), "mkfolder --after")
+expect_ok(charttool("add", "tree.anf", "barchart_mpl", "--name", "Added", "--after", sub, "--folder", f1), "add --after the last item, with --folder")
+expect_ok(charttool("copy", "tree.anf", "--id", c4, "--name", "Copied", "--after", empty), "copy --after")
+a = load("tree.anf")
+check(names(a.find_item(f1)) == ["Collisions", "After", "Utilization", "Radio states", "Sub", "Added"] and names(a.root_folder) == ["Outer", "Empty", "Copied", "Inner"], "mkfolder, add, copy --after: file")
+expect_unchanged_on_error("tree.anf", lambda: charttool("move", "tree.anf", "--id", c1, "--before", c2, "--after", c4), "--before and --after cannot be used together", "move --before --after")
+expect_unchanged_on_error("tree.anf", lambda: charttool("move", "tree.anf", "--id", f"{c1},{c2}", "--after", c2), "is one of the items to move", "move after a moved item")
+expect_unchanged_on_error("tree.anf", lambda: charttool("move", "tree.anf", "--id", c1, "--after", c2, "--folder", "root"), "is not in the --folder", "move --after an item that is not in the --folder")
+expect_unchanged_on_error("tree.anf", lambda: charttool("mkfolder", "tree.anf", "X", "--after", "99999"), "no chart or folder with this ID", "mkfolder --after a missing ID")
 
 #
 # closed standard output, as with "| head": a quiet exit with the code of SIGPIPE
