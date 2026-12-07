@@ -19,7 +19,6 @@ If you want image/data export to work:
 import logging
 import random, sys, os, string, re, math
 import numpy as np
-import scipy.stats as st
 import pandas as pd
 import itertools as it
 import matplotlib as mpl
@@ -2135,6 +2134,9 @@ def confidence_interval(alpha, data):
     - `alpha` (float): Confidence level, must be in the [0..1] range.
     - `data` (array-like): An array containing the values.
     """
+    # Imported here, not at the top: scipy.stats takes about 0.4 s to import, more than
+    # everything else this module needs together, and only this function uses it.
+    import scipy.stats as st
     return math.nan if len(data) <= 1 else 0 if len(set(data)) <= 1 else st.norm.interval(alpha, loc=0, scale=st.sem(data))[1]
 
 
