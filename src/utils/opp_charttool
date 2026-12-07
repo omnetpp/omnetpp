@@ -8,6 +8,7 @@ import os
 import re
 import sys
 import json
+import html
 import difflib
 import argparse
 from argparse import RawTextHelpFormatter
@@ -68,9 +69,11 @@ def parse_command_line():
     dataexport_parser.add_argument('-d', metavar='DIR', dest='target_folder', type=str, default=None, help='The directory to export into')
     dataexport_parser.add_argument('-o', metavar='FILE', dest='out_file', type=str, default=None, help='The filename to export as')
 
-    templates_parser = subparsers.add_parser('templates', help='List available chart templates', parents=[root_parser], add_help=False, allow_abbrev=False)
+    templates_parser = subparsers.add_parser('templates', help='List available chart templates, or describe one with its properties', parents=[root_parser], add_help=False, allow_abbrev=False)
     templates_parser.add_argument('-I', metavar='DIR', dest='templates_path', action='append', default=[], help=f'A directory where chart templates are to be loaded from, in addition to the built-in ones; can be repeated. A list of directories separated by "{os.pathsep}" is also accepted.')
-    templates_parser.add_argument('--properties', dest="print_properties", default=False, action='store_true', help='Print chart properties')
+    templates_parser.add_argument('template_id', metavar='TEMPLATE_ID', type=str, nargs='?', default=None, help='Describe this chart template: its description, and each property with its default value, label, and the values it accepts')
+    templates_parser.add_argument('--properties', dest="print_properties", default=False, action='store_true', help='When listing templates, also print the properties of each with their default values, as a compact overview. For the labels and the accepted values of the properties, see "templates TEMPLATE_ID" (where this option has no effect).')
+    templates_parser.add_argument('--json', default=False, action='store_true', help='Print the information as JSON')
 
     argv = sys.argv[1:]
 
@@ -118,22 +121,126 @@ def parse_command_line():
     return args
 
 def do_templates_command(args):
-    templates_path, print_properties, verbose = args.templates_path, args.print_properties, args.verbose
-    dirs = [os.path.abspath(dir) for path in templates_path for dir in path.split(os.pathsep) if dir]
-    if verbose:
-        print("Loading from: " + os.pathsep.join(dirs + get_chart_template_locations()) + "\n")
-    templates = load_chart_templates(dirs)
+    templates = load_templates(args, print_locations=args.verbose and not args.json)
+    if args.template_id is not None:
+        describe_template(get_template(templates, args.template_id), args.json)
+        return
+
+    if args.json:
+        result = []
+        for id in sorted(templates.keys()):
+            template = templates[id]
+            entry = template_to_json(template)
+            if args.print_properties:
+                entry["properties"] = template.properties
+            result.append(entry)
+        print_json(result)
+        return
+
     for id in sorted(templates.keys()):
         template = templates[id]
         print(f'{id}: "{template.name}" ({template.type})')
-        if print_properties:
+        if args.print_properties:
             for key in sorted(template.properties.keys(), key=str.casefold):
                 value = template.properties[key]
                 print(f'    {key} = {repr(value)}')
 
+def load_templates(args, print_locations=False):
+    """Loads the built-in chart templates, and those in the directories given with -I."""
+    dirs = [os.path.abspath(dir) for path in args.templates_path for dir in path.split(os.pathsep) if dir]
+    if print_locations:
+        print("Loading from: " + os.pathsep.join(dirs + get_chart_template_locations()) + "\n")
+    return load_chart_templates(dirs)
+
+def get_template(templates, template_id):
+    """Returns the template with the given ID, or raises an error that suggests similar IDs."""
+    if template_id not in templates:
+        raise LookupError(f"No chart template with ID '{template_id}'{did_you_mean(template_id, templates.keys())} (see the \"templates\" command)")
+    return templates[template_id]
+
 def did_you_mean(word, possibilities):
     matches = difflib.get_close_matches(word, list(possibilities), n=3)
     return "; did you mean " + " or ".join(f"'{m}'" for m in matches) + "?" if matches else ""
+
+def template_to_json(template):
+    return {
+        "id": template.id,
+        "name": template.name,
+        "type": template.type,
+        "result_types": template.result_types,
+        "description": html_to_text(template.description),
+    }
+
+def html_to_text(text):
+    """Converts the HTML of a chart template description to plain text (paragraphs, no images)."""
+    if not text:
+        return ""
+    text = re.sub(r'<br\s*/?>', '\n', text)
+    text = re.sub(r'</p\s*>', '\n\n', text)
+    text = re.sub(r'<[^>]*>', '', text) # other tags, including <img>
+    text = html.unescape(text)
+    lines = [re.sub(r'\s+', ' ', line).strip() for line in text.split('\n')]
+    text = re.sub(r'\n{3,}', '\n\n', '\n'.join(lines)).strip()
+    text = re.sub(r'\n*Examples:$', '', text) # its images were removed
+    return text
+
+def property_info_to_json(info):
+    return { "key": info.key, "default": info.default, "label": info.label, "kind": info.kind, "choices": info.choices,
+             "minimum": info.minimum, "maximum": info.maximum, "syntax": info.syntax, "page": info.page, "enabled_by": info.enabled_by }
+
+SYNTAX_DESCRIPTIONS = {
+    "filter": "result filter expression (see opp_scavetool help filter)",
+    "vectorops": "vector operations, one per line",
+    "matplotlibrc": "matplotlibrc entries, one 'key: value' per line",
+    "plotproperties": "native plot properties, one 'key: value' per line",
+    "columns": "replacements, one per line",
+}
+
+def describe_accepted_values(info):
+    """Describes what values the property accepts, for the text output."""
+    if info.kind == "bool":
+        text = "true/false"
+    elif info.kind in ("int", "number"):
+        text = ("integer" if info.kind == "int" else "number") + (f" {info.minimum}..{info.maximum}" if info.minimum is not None and info.maximum is not None else "")
+    elif info.kind == "choice":
+        text = "one of: " + ", ".join(json.dumps(c, ensure_ascii=False) for c in info.choices)
+    elif info.kind == "combo":
+        text = "text" + ("; suggestions: " + ", ".join(info.choices) if info.choices else "")
+    elif info.kind == "multiline":
+        text = "multi-line text"
+    else:
+        text = info.kind
+    if info.syntax:
+        text += "; syntax: " + SYNTAX_DESCRIPTIONS.get(info.syntax, info.syntax)
+    if info.enabled_by:
+        text += f"; only used if {info.enabled_by} is true"
+    return text
+
+def describe_template(template, as_json):
+    infos = template.get_property_info()
+    if as_json:
+        result = template_to_json(template)
+        result["properties"] = [property_info_to_json(info) for info in infos.values()]
+        print_json(result)
+        return
+
+    print(f'{template.id}: "{template.name}" ({template.type})')
+    print(f'Result types: {template.result_types or "(any)"}')
+    description = html_to_text(template.description)
+    if description:
+        print()
+        print(description)
+    print()
+    print("Properties (KEY = DEFAULT, then the label in the IDE, and the values accepted):")
+    page = None
+    for info in infos.values():
+        if info.kind == "action":
+            continue # a push button, not a real property
+        if info.page != page:
+            page = info.page
+            print(f'\n  {page} page:')
+        print(f'    {info.key} = {json.dumps(info.default, ensure_ascii=False)}')
+        print(f'        {info.label + "; " if info.label else ""}{describe_accepted_values(info)}')
 
 def do_info_command(args):
     anf_file = args.anf_file[0]

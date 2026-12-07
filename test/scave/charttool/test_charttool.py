@@ -111,6 +111,55 @@ check(r.stdout.startswith("Loading from: ") and r.stdout == expect_ok(charttool(
 r = charttool("-x", "info", "fixture.anf")
 check(r.returncode == 2 and "-x" in r.stderr, f"an unknown option before the command: exit code {r.returncode}, stderr: {r.stderr}")
 
+#
+# templates
+#
+r = expect_ok(charttool("templates"), "templates")
+check('barchart_mpl: "Bar Chart with Matplotlib" (MATPLOTLIB)' in r.stdout, "templates lists the templates")
+r = expect_ok(charttool("templates", "--json"), "templates --json")
+templates = json.loads(r.stdout)
+barchart = [t for t in templates if t["id"] == "barchart_mpl"][0]
+check(barchart["result_types"] == "scalar" and barchart["description"].startswith("Plots scalar results as a bar chart") and "<" not in barchart["description"], f"templates --json: {barchart}")
+r = expect_ok(charttool("templates", "--json", "--properties"), "templates --json --properties")
+check([t for t in json.loads(r.stdout) if t["id"] == "barchart_mpl"][0]["properties"]["legend_placement"] == "upper right", "templates --json --properties")
+
+r = expect_ok(charttool("templates", "barchart_mpl"), "templates TEMPLATE_ID")
+check("Result types: scalar" in r.stdout and "Plots scalar results as a bar chart" in r.stdout, "templates TEMPLATE_ID: header and description")
+check('    yaxis_log = "false"\n        Y axis: Logarithmic; true/false\n' in r.stdout, f"templates TEMPLATE_ID: a property: {r.stdout}")
+check("simplify" not in r.stdout, "templates TEMPLATE_ID: push buttons are not listed")
+r = expect_ok(charttool("templates", "linechart_mpl"), "templates linechart_mpl")
+check('    linewidth = "1.5"\n        Lines: Line width; number 0.0..100.0\n' in r.stdout, "templates TEMPLATE_ID: a decimal spinner")
+r = expect_ok(charttool("templates", "barchart_mpl", "--json"), "templates TEMPLATE_ID --json")
+props = {p["key"]: p for p in json.loads(r.stdout)["properties"]}
+check(props["filter"]["syntax"] == "filter" and props["cap_size"]["maximum"] == 10 and props["simplify"]["kind"] == "action", "templates TEMPLATE_ID --json: properties")
+expect_error(charttool("templates", "barchrt_mpl"), "did you mean 'barchart_mpl'", "templates with a mistyped ID")
+
+#
+# closed standard output, as with "| head": a quiet exit with the code of SIGPIPE
+#
+def charttool_closed_stdout(*args):
+    """
+    Runs opp_charttool with its standard output connected to a pipe that is closed
+    before it writes anything, and returns (exit code, stderr).
+    """
+    p = subprocess.Popen(["opp_charttool", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                         cwd=WORK_DIR, env=dict(os.environ, MPLBACKEND="Agg"))
+    p.stdout.close()
+    stderr = p.stderr.read()
+    p.wait()
+    return p.returncode, stderr
+
+# a short output is written when the tool exits; a long one, while the command runs
+for args, what in [(["templates"], "a short output"), (["templates", "--json", "--properties"], "a long output")]:
+    code, stderr = charttool_closed_stdout(*args)
+    check(code == 141 and stderr == "", f"closed stdout, {what}: exit code {code}, stderr: {stderr!r}")
+from omnetpp.scave.analysis import Analysis
+printing_chart = load_chart_templates()["barchart_mpl"].create_chart(name="Printing")
+printing_chart.script = "print('x' * 100000)\n"
+Analysis(items=[printing_chart]).to_anf_file(os.path.join(WORK_DIR, "printing.anf"))
+code, stderr = charttool_closed_stdout("run", "printing.anf", "--no-show")
+check(code == 141 and stderr == "", f"closed stdout, a chart script that prints: exit code {code}, stderr: {stderr!r}")
+
 # run: -D and -F take one value each, so the chart selectors may follow them
 def echo_chart(name):
     chart = load_chart_templates()["barchart_mpl"].create_chart(name=name)
@@ -124,6 +173,20 @@ def script_chart(name, script):
     chart = load_chart_templates()["barchart_mpl"].create_chart(name=name)
     chart.script = script
     return chart
+
+# -I can be repeated; a list of directories in one -I is also accepted
+for id in ["tpl_a", "tpl_b"]:
+    os.makedirs(os.path.join(WORK_DIR, id))
+    with open(os.path.join(WORK_DIR, id, id + ".properties"), "w") as f:
+        f.write(f"id = {id}\nname = Template {id}\ntype = MATPLOTLIB\nscriptFile = {id}.py\n")
+    with open(os.path.join(WORK_DIR, id, id + ".py"), "w") as f:
+        f.write("print('hello')\n")
+def template_ids(*args):
+    return {t["id"] for t in json.loads(expect_ok(charttool("templates", "--json", *args), f"templates {args}").stdout)}
+check({"tpl_a", "tpl_b"} & template_ids() == set(), "templates without -I")
+check({"tpl_a", "tpl_b"} & template_ids("-I", "tpl_a") == {"tpl_a"}, "templates -I")
+check({"tpl_a", "tpl_b"} <= template_ids("-I", "tpl_a", "-I", "tpl_b"), "templates with two -I options")
+check({"tpl_a", "tpl_b"} <= template_ids("-I", "tpl_a" + os.pathsep + "tpl_b"), "templates with a list of directories in one -I")
 
 # running charts outside an IDE project (no .project file above the analysis file)
 import tempfile
