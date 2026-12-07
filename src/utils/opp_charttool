@@ -7,17 +7,12 @@ This script can load .anf files and execute the chart scripts in them, independe
 import os
 import re
 import sys
-import glob
 import difflib
 import argparse
 from argparse import RawTextHelpFormatter
 import logging
 import traceback
-import subprocess
 import numpy as np
-import pandas as pd
-import xml.etree.ElementTree as ET
-import matplotlib.pyplot as plt
 from omnetpp.scave.analysis import *
 from omnetpp.scave.charttemplate import *
 from omnetpp.scave.chart import ChartScriptError
@@ -227,10 +222,6 @@ def load_and_select_charts(args):
     """Loads the analysis file given on the command line, and selects charts in it."""
     anf_file = args.anf_file[0]
     analysis = load_anf_file(anf_file)
-
-    if False: # debug output
-        import json
-        print(json.dumps(analysis, default=lambda obj: vars(obj), indent=4, separators=(',', ': ')))
 
     all_charts = analysis.collect_charts()
     selected_charts = select_charts(args, analysis, all_charts)
