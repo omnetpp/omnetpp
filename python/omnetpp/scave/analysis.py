@@ -9,6 +9,8 @@ import logging
 import os
 import re
 import sys
+import shutil
+import tempfile
 import importlib
 import xml.dom.minidom as minidom # not ElementTree: it merges CDATA sections with the text around them
 from xml.dom import Node
@@ -584,14 +586,39 @@ class Analysis:
                 return None
         return fname
 
-    def to_anf_file(self, filename):
+    def to_anf_file(self, filename, atomic=False):
         """
         Saves the analysis to the given .anf file. The file content is the same
         as what the IDE would write (see `to_anf_string()`).
+
+        With `atomic=True`, the content is written into a temporary file in the
+        same directory, which is then renamed over the target, so an
+        interrupted write cannot leave a truncated file. The permissions of an
+        existing file are kept, and a symbolic link is followed, not replaced.
+        Use it when overwriting a file that is worth keeping.
         """
         content = self.to_anf_string()
-        with open(filename, 'w', encoding='utf-8', newline='\n') as f:
-            f.write(content)
+        if not atomic:
+            with open(filename, 'w', encoding='utf-8', newline='\n') as f:
+                f.write(content)
+            return
+
+        filename = os.path.realpath(filename)
+        fd, temp_file = tempfile.mkstemp(dir=os.path.dirname(filename), prefix="." + os.path.basename(filename) + ".", suffix=".tmp")
+        try:
+            with os.fdopen(fd, 'w', encoding='utf-8', newline='\n') as f:
+                f.write(content)
+            if os.path.exists(filename):
+                shutil.copymode(filename, temp_file)
+            else:
+                umask = os.umask(0)
+                os.umask(umask)
+                os.chmod(temp_file, 0o666 & ~umask) # mkstemp() creates the file with 0600
+            os.replace(temp_file, filename)
+        except BaseException:
+            if os.path.exists(temp_file):
+                os.unlink(temp_file)
+            raise
 
     def to_anf_string(self):
         """

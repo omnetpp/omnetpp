@@ -3,4 +3,5 @@ python3 test_anf_io.py || exit 1
 python3 test_charttemplate.py || exit 1
 python3 test_analysis_model.py || exit 1
 python3 test_count_items.py || exit 1
+python3 test_chart_rules.py || exit 1
 python3 anf_from_templates.py
