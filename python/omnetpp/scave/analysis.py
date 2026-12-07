@@ -35,6 +35,12 @@ def _fake_show(*args, **kwargs):
 
 plt.show = _fake_show
 
+# What Analysis.check_inputs() last loaded into the results module, as an
+# (analysis, its inputs then) pair, or None if something else has loaded
+# inputs since. Analysis.check_chart() counts results in the loaded inputs,
+# so it needs them to be those of its analysis.
+_checked_inputs = None
+
 _next_id = 0
 
 def _make_id(id_attr:str):
@@ -285,6 +291,69 @@ class Folder:
 
     def __repr__(self):
         return f"Folder(name='{self.name}', {len(self.items)} items)"
+
+_RESULT_TYPE_NAMES = { # singular, plural
+    "parameter": ("parameter", "parameters"),
+    "scalar": ("scalar", "scalars"),
+    "vector": ("vector", "vectors"),
+    "statistics": ("statistic", "statistics"),
+    "histogram": ("histogram", "histograms"),
+}
+
+def format_counts(counts):
+    """
+    Formats result counts by type (a dictionary, as `count_items()` of the
+    results module returns it) as text, e.g. '42 scalars, 1 vector'; the types
+    with a zero count are left out.
+    """
+    return ", ".join(f"{n} {_RESULT_TYPE_NAMES[type][0 if n == 1 else 1]}" for type, n in counts.items() if n > 0)
+
+class Finding:
+    """
+    One thing found by a check. Attributes:
+
+    - `level` (string): "error": the chart cannot run; "warning": the chart
+      probably shows nothing, or not what was meant; "note": worth knowing,
+      but usually fine.
+    - `code` (string): Identifies the kind of the finding, for callers that
+      treat some kinds specially: "unresolved_input", "no_matching_files",
+      "load_error", "template_missing", "undefined_property",
+      "invalid_property_value", "invalid_filter", "no_results",
+      "no_plotted_results", "ignored_results".
+    - `message` (string): The finding as text; it does not name its subject.
+    - `detail` (string or None): For the findings that report an underlying
+      error ("unresolved_input", "load_error"), the text of that error, which `message`
+      also contains. It lets a caller word the finding in its own way.
+    """
+    def __init__(self, level, code, message, detail=None):
+        self.level = level
+        self.code = code
+        self.message = message
+        self.detail = detail
+
+    def __repr__(self):
+        return f"Finding({self.level!r}, {self.code!r}, {self.message!r})"
+
+class CheckResult:
+    """
+    The result of checking one input pattern or one chart. Attributes:
+
+    - `summary` (string): What was found if all is well, e.g. "the filter
+      matches 42 scalars"; or None.
+    - `findings` (list of `Finding`)
+    """
+    LEVELS = ("error", "warning", "note")
+
+    def __init__(self):
+        self.summary = None
+        self.findings = []
+
+    def add(self, level, code, message, detail=None):
+        assert level in CheckResult.LEVELS
+        self.findings.append(Finding(level, code, message, detail))
+
+    def __repr__(self):
+        return f"CheckResult(summary={self.summary!r}, findings={self.findings})"
 
 class Analysis:
     """
@@ -558,6 +627,8 @@ class Analysis:
             os.chdir(wd)
             # set up state in 'results' module
             fs_inputs = [ workspace.to_filesystem_path(i) for i in self.inputs ]
+            global _checked_inputs
+            _checked_inputs = None
             results_module.set_inputs(fs_inputs)
         finally:
             os.chdir(od)
@@ -694,6 +765,118 @@ class Analysis:
                 logger.warning(msg)
                 return None
         return fname
+
+    def check_inputs(self, wd, workspace):
+        """
+        Checks the inputs of the analysis without running a chart: whether they
+        match result files. It also loads them into the results module, as
+        running a chart does; `wd` is the directory of the analysis file, which
+        relative input patterns are relative to. Returns a
+        (`CheckResult`, file count or None) pair for each input pattern, in the
+        order of `inputs`. The count is None if the pattern is a
+        workspace path that could not be resolved.
+
+        Call it before `check_chart()`, which counts results in the loaded inputs,
+        and again after running a chart or changing `inputs`.
+        """
+        global _checked_inputs
+        _checked_inputs = None
+        results = []
+        old_dir = os.getcwd()
+        os.chdir(wd)
+        try:
+            results_module.set_inputs([])
+            for pattern in self.inputs:
+                result = CheckResult()
+                try:
+                    fs_pattern = workspace.to_filesystem_path(pattern)
+                except Exception as e:
+                    result.add("error", "unresolved_input", f"cannot resolve the workspace path: {e}", detail=str(e))
+                    results.append((result, None))
+                    continue
+                files = results_module.expand_input_pattern(fs_pattern)
+                if files:
+                    result.summary = f"{len(files)} result file(s)"
+                else:
+                    result.add("warning", "no_matching_files", "matches no result files")
+                try:
+                    results_module.add_inputs(fs_pattern)
+                except Exception as e:
+                    result.add("error", "load_error", f"cannot load the result files: {e}", detail=str(e))
+                results.append((result, len(files)))
+        finally:
+            os.chdir(old_dir)
+        _checked_inputs = (self, list(self.inputs))
+        return results
+
+    def check_chart(self, chart, templates=None):
+        """
+        Checks a chart of the analysis without running it: its properties
+        against its dialog pages, and its filter against the inputs that
+        `check_inputs()` has loaded (call that first).
+        If `templates` (a dictionary, as `load_chart_templates()` returns it) is
+        given, a chart whose template is not among them gets a warning. Returns a
+        (`CheckResult`, counts or None) pair; the counts are the number of results
+        that the filter of the chart matches, by result type, or None if the chart
+        has no filter or the filter is invalid.
+
+        Raises RuntimeError if the inputs in the results module are not those
+        that `check_inputs()` of this analysis loaded: it was not called, or a
+        chart was run, the inputs of another analysis were checked, or `inputs`
+        was changed since. The counts would be those of other result files then.
+        A chart script or other code that loads inputs through
+        `omnetpp.scave.results` directly is not noticed.
+        """
+        if _checked_inputs is None or _checked_inputs[0] is not self or _checked_inputs[1] != self.inputs:
+            raise RuntimeError("check_chart(): check_inputs() of this analysis must be called first, and again after running a chart, checking another analysis, or changing the inputs")
+        result = CheckResult()
+        if templates is not None and chart.template and chart.template not in templates:
+            result.add("warning", "template_missing", f"its chart template '{chart.template}' is not available")
+
+        # properties: values that the IDE's dialog could not hold are warnings, not
+        # errors, because the scripts may still accept them; keys that the dialog
+        # pages do not define are only notes, because they are harmless: e.g. set
+        # for the script only, or left over from an older template.
+        # "include_fields" is exempt: the IDE sets it in every chart it creates
+        # from the data browser, whatever the template.
+        infos = chart.get_property_info()
+        for key, value in chart.properties.items():
+            if key == "include_fields" and key not in infos:
+                continue
+            if key not in infos:
+                result.add("note", "undefined_property", f"property '{key}' is not defined by the chart's dialog pages, it cannot be edited in the IDE")
+            elif infos[key].kind != "action": # push buttons have no meaningful value
+                try:
+                    infos[key].validate(value)
+                except ValueError as e:
+                    result.add("warning", "invalid_property_value", f"{e}; the chart's dialog cannot hold this value")
+
+        if "filter" not in chart.properties:
+            result.summary = "no filter property, the results the script uses are not checked"
+            return result, None
+        include_fields = chart.properties.get("include_fields") == "true"
+        try:
+            counts = results_module.count_items(chart.properties["filter"], include_fields=include_fields)
+        except Exception as e:
+            result.add("error", "invalid_filter", f"invalid filter: {e}")
+            return result, None
+
+        # the result types that the chart plots; legacy charts do not say
+        plotted_types = [t for t in (chart.result_types or "").split(",") if t in counts]
+        ignored_types = [t for t in counts if t not in plotted_types]
+        if include_fields: # the fields of statistics and histograms are plotted as scalars
+            ignored_types = [t for t in ignored_types if t not in ("statistics", "histogram")]
+        plotted = { t: counts[t] for t in plotted_types } if plotted_types else counts
+        ignored = { t: counts[t] for t in ignored_types } if plotted_types else {}
+        if sum(counts.values()) == 0:
+            result.add("warning", "no_results", "the filter matches no results")
+        elif sum(plotted.values()) == 0:
+            result.add("warning", "no_plotted_results", f"the filter matches no {' or '.join(_RESULT_TYPE_NAMES[t][1] for t in plotted_types)}, which this chart plots, only {format_counts(counts)}")
+        else:
+            result.summary = f"the filter matches {format_counts(plotted)}"
+            if sum(ignored.values()) > 0:
+                result.add("note", "ignored_results", f"the filter also matches {format_counts(ignored)}, which this chart does not plot")
+        return result, counts
 
     def to_anf_file(self, filename, atomic=False):
         """

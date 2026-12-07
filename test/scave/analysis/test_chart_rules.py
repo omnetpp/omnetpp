@@ -10,7 +10,7 @@ import re
 import sys
 import shutil
 import tempfile
-from omnetpp.scave.analysis import Analysis, DialogPage, Workspace
+from omnetpp.scave.analysis import Analysis, DialogPage, Workspace, format_counts
 from omnetpp.scave.charttemplate import *
 from omnetpp.scave.chartproperties import PropertyError, check_dialog_page_content
 
@@ -165,6 +165,68 @@ check(Workspace(None, {"outer": work}).find_enclosing_project(anf_dir) == "realn
 check(Workspace(None, {"mapped": proj_dir}).find_enclosing_project(anf_dir) == "mapped", "a known location as deep as the .project file")
 os.unlink(os.path.join(proj_dir, ".project"))
 
+#
+# check_inputs(), check_chart()
+#
+aloha = os.path.abspath("../../../samples/resultfiles/aloha")
+workspace = Workspace(None, {"aloha": aloha})
+analysis = Analysis(inputs=["/aloha/PureAlohaExperiment-*.sca", "nothing/*.sca", "/nosuchproject/x.sca"])
+old_dir = os.getcwd()
+
+def check_chart_refused(what, analysis=analysis):
+    try:
+        analysis.check_chart(templates["barchart_mpl"].create_chart(name="C"))
+        check(False, f"check_chart() {what}: no error")
+    except RuntimeError as e:
+        check("check_inputs() of this analysis must be called first" in str(e), f"check_chart() {what}: {e}")
+
+check_chart_refused("before check_inputs()")
+input_results = analysis.check_inputs(work, workspace)
+check(os.getcwd() == old_dir, "check_inputs() restores the current directory")
+(r1, n1), (r2, n2), (r3, n3) = input_results
+check(n1 > 0 and r1.summary == f"{n1} result file(s)" and r1.findings == [], f"check_inputs(): a matching input: {r1}")
+check(n2 == 0 and [(f.level, f.code) for f in r2.findings] == [("warning", "no_matching_files")], f"check_inputs(): an input that matches nothing: {r2}")
+check(n3 is None and [(f.level, f.code) for f in r3.findings] == [("error", "unresolved_input")] and r3.findings[0].message.startswith("cannot resolve the workspace path: "), f"check_inputs(): an unresolved input: {r3}")
+
+def check_bar_chart(filter, **props):
+    chart = templates["barchart_mpl"].create_chart(name="C", props={"filter": filter})
+    chart.properties.update(props) # may also be ones that the template does not define
+    result, counts = analysis.check_chart(chart, templates)
+    return result, counts, [(f.level, f.code) for f in result.findings]
+
+result, counts, findings = check_bar_chart("name =~ channelUtilization:last")
+check(findings == [] and counts["scalar"] > 0 and result.summary == f"the filter matches {format_counts({'scalar': counts['scalar']})}", f"check_chart(): a good chart: {result}")
+result, counts, findings = check_bar_chart("name =~ nonexistent")
+check(findings == [("warning", "no_results")] and sum(counts.values()) == 0, f"check_chart(): a filter that matches nothing: {result}")
+result, counts, findings = check_bar_chart("name =~ (")
+check(findings == [("error", "invalid_filter")] and counts is None, f"check_chart(): an invalid filter: {result}")
+result, counts, findings = check_bar_chart("type =~ histogram")
+check(findings == [("warning", "no_plotted_results")], f"check_chart(): only results that the chart does not plot: {result}")
+result, counts, findings = check_bar_chart("name =~ channelUtilization:last", yaxis_log="yes", custom="1")
+check(findings == [("warning", "invalid_property_value"), ("note", "undefined_property")], f"check_chart(): property findings: {result}")
+chart = templates["barchart_mpl"].create_chart(name="C", props={"filter": "name =~ channelUtilization:last"})
+chart.template = "no_such_template"
+check([f.code for f in analysis.check_chart(chart, templates)[0].findings] == ["template_missing"] and analysis.check_chart(chart)[0].findings == [], "check_chart(): a missing template is found only if the templates are given")
+del chart.properties["filter"]
+result, counts = analysis.check_chart(chart)
+check(counts is None and result.summary.startswith("no filter property"), f"check_chart(): a chart without a filter: {result}")
+
+# check_chart() refuses to count results in inputs that are not those of its analysis
+analysis.inputs.append("more/*.sca")
+check_chart_refused("after the inputs changed")
+analysis.inputs.pop()
+analysis.check_chart(chart)
+Analysis(inputs=[]).check_inputs(work, workspace)
+check_chart_refused("after check_inputs() of another analysis")
+analysis.check_inputs(work, workspace)
+analysis.check_chart(chart)
+runnable = Analysis(inputs=["/aloha/PureAlohaExperiment-*.sca"])
+runnable.check_inputs(work, workspace)
+runnable.check_chart(chart)
+runnable.run_chart(templates["barchart_mpl"].create_chart(name="R", props={"filter": "name =~ channelUtilization:last"}), work, workspace, suppress_print=True)
+check_chart_refused("after run_chart()", runnable)
+
+check(format_counts({"scalar": 1, "vector": 2, "histogram": 0}) == "1 scalar, 2 vectors", "format_counts()")
 
 shutil.rmtree(work)
 
