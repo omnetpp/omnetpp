@@ -14,6 +14,7 @@ import argparse
 from argparse import RawTextHelpFormatter
 import logging
 import traceback
+import contextlib
 import numpy as np
 from omnetpp.scave.analysis import *
 from omnetpp.scave.charttemplate import *
@@ -128,6 +129,7 @@ def parse_command_line():
     common_parser.add_argument('-D', metavar='KEY=VALUE', dest='assignments', action='append', default=[], help='Pass a property value to the chart script, overriding that of the chart for this run (the analysis file is not changed); can be repeated')
     common_parser.add_argument('-F', metavar='KEY=FILE', dest='file_assignments', action='append', default=[], help='Like -D, but the value is the content of a file ("-" for standard input); can be repeated')
     common_parser.add_argument('-s', dest="suppress_print", default=False, action='store_true', help='Suppress `print` from chart scripts')
+    common_parser.add_argument('--json', default=False, action='store_true', help='Print the result as JSON: for each chart, whether it ran without error, the error message if not, and for the export commands, the files exported (none if the chart had nothing to export). The progress messages and the output of the chart scripts then go to the standard error.')
 
     run_parser = subparsers.add_parser('run', help='Run a selected chart', parents=[common_parser], add_help=False, allow_abbrev=False)
     run_parser.add_argument('--no-show', dest="show", default=True, action='store_false', help='Do not call plt.show() after running')
@@ -1129,22 +1131,30 @@ def do_chart_running_command(args):
     props = parse_assignments(args, InputReader())
 
     error_list = []
+    results = []
     for chart in selected_charts:
+        result = { "id": chart.id, "name": chart.name, "status": "ok" }
+        results.append(result)
         try:
-            if args.command == 'run':
-                print(f'Running "{chart.name}"...')
-                analysis.run_chart(chart, anf_dir, workspace, show=args.show, extra_props=props, suppress_print=args.suppress_print)
-            elif args.command == 'imageexport':
-                print(f'Exporting "{chart.name}"...')
-                analysis.export_image(chart, anf_dir, workspace, enforce=False,
-                                        format=args.format, target_folder=args.target_folder, filename=args.out_file,
-                                        width=args.width, height=args.height, dpi=args.dpi,
-                                        extra_props=props, suppress_print=args.suppress_print)
-            elif args.command == 'dataexport':
-                print(f'Exporting "{chart.name}"...')
-                analysis.export_data(chart, anf_dir, workspace, enforce=False,
-                                        format=args.format, target_folder=args.target_folder, filename=args.out_file,
-                                        extra_props=props, suppress_print=args.suppress_print)
+            # with --json, the standard output is for the JSON only
+            with contextlib.redirect_stdout(sys.stderr) if args.json else contextlib.nullcontext():
+                if args.command == 'run':
+                    print(f'Running "{chart.name}"...')
+                    analysis.run_chart(chart, anf_dir, workspace, show=args.show, extra_props=props, suppress_print=args.suppress_print)
+                elif args.command == 'imageexport':
+                    print(f'Exporting "{chart.name}"...')
+                    analysis.export_image(chart, anf_dir, workspace, enforce=False,
+                                            format=args.format, target_folder=args.target_folder, filename=args.out_file,
+                                            width=args.width, height=args.height, dpi=args.dpi,
+                                            extra_props=props, suppress_print=args.suppress_print)
+                elif args.command == 'dataexport':
+                    print(f'Exporting "{chart.name}"...')
+                    analysis.export_data(chart, anf_dir, workspace, enforce=False,
+                                            format=args.format, target_folder=args.target_folder, filename=args.out_file,
+                                            extra_props=props, suppress_print=args.suppress_print)
+            if args.command != 'run':
+                # the files this run wrote: one left there by an earlier run does not count
+                result["exported"] = [os.path.relpath(f) for f in utils.get_exported_files()]
         except BrokenPipeError:
             raise # standard output was closed, not an error of the chart; see exit_on_closed_stdout()
         except Exception as e:
@@ -1152,6 +1162,10 @@ def do_chart_running_command(args):
             if not isinstance(e, ChartScriptError) or args.debug:
                 print(traceback.format_exc(), file = sys.stderr)
             error_list.append(chart.name)
+            result["status"] = "error"
+            result["error"] = f"{type(e).__name__}: {e}" if not isinstance(e, ChartScriptError) else str(e)
+    if args.json:
+        print_json({ "file": anf_file, "charts": results })
     if error_list:
         print("Failed charts: " + ", ".join(error_list), file = sys.stderr)
         sys.exit(1)

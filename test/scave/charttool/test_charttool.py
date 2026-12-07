@@ -629,6 +629,31 @@ def script_chart(name, script):
     chart.script = script
     return chart
 
+# --json of run, imageexport, dataexport: the status of each chart, and the files exported; the scripts' output goes to stderr
+plot_script = "import matplotlib.pyplot as plt\nfrom omnetpp.scave import chart, utils\nprint('script output')\nplt.plot([1, 2])\nutils.export_image_if_needed(chart.get_properties())\n"
+json_charts = [script_chart("Plots", plot_script), script_chart("Fails", "raise RuntimeError('deliberate')\n"), script_chart("Exports nothing", "pass\n")]
+Analysis(items=json_charts).to_anf_file(os.path.join(WORK_DIR, "json.anf"))
+r = charttool("imageexport", "json.anf", "--json", "-f", "png", "-d", "json_out")
+result = json.loads(r.stdout)
+check(r.returncode == 1 and "script output" in r.stderr and 'Exporting "Plots"' in r.stderr, f"imageexport --json: exit code {r.returncode}, stderr: {r.stderr!r}")
+check(result == {"file": "json.anf", "charts": [
+    {"id": json_charts[0].id, "name": "Plots", "status": "ok", "exported": [os.path.join("json_out", "Plots.png")]},
+    {"id": json_charts[1].id, "name": "Fails", "status": "error", "error": "RuntimeError: deliberate"},
+    {"id": json_charts[2].id, "name": "Exports nothing", "status": "ok", "exported": []}]}, f"imageexport --json: {result}")
+check(os.path.isfile(os.path.join(WORK_DIR, "json_out", "Plots.png")), "imageexport --json: the file exists")
+r = expect_ok(charttool("run", "json.anf", "--json", "--no-show", "0", "2"), "run --json")
+check(json.loads(r.stdout)["charts"] == [{"id": json_charts[0].id, "name": "Plots", "status": "ok"}, {"id": json_charts[2].id, "name": "Exports nothing", "status": "ok"}], f"run --json: {r.stdout}")
+r = expect_ok(charttool("dataexport", "json.anf", "--json", "2", "-d", "json_out"), "dataexport --json")
+check(json.loads(r.stdout)["charts"][0]["exported"] == [], f"dataexport --json of a chart that exports nothing: {r.stdout}")
+# a file that is already where the chart would export to is not reported if this run did not write it
+with open(os.path.join(WORK_DIR, "json_out", "Exports nothing.png"), "wb") as f:
+    f.write(b"left here by an earlier run")
+r = expect_ok(charttool("imageexport", "json.anf", "--json", "2", "-f", "png", "-d", "json_out"), "imageexport --json over a file left there earlier")
+check(json.loads(r.stdout)["charts"][0]["exported"] == [], f"imageexport --json of a chart that exports nothing, over a file left there just before: {r.stdout}")
+# without --json, the output is as before
+r = expect_ok(charttool("imageexport", "json.anf", "0", "-f", "png", "-d", "json_out"), "imageexport")
+check(r.stdout == 'Exporting "Plots"...\nscript output\n', f"imageexport without --json: {r.stdout!r}")
+
 # -o -: the result goes to the standard output, the report to the standard error
 with open(os.path.join(WORK_DIR, "echo.anf"), "rb") as f:
     echo_before = f.read()
