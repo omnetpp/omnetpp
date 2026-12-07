@@ -47,9 +47,9 @@ def parse_command_line():
     info_parser = subparsers.add_parser('info', parents=[chart_select_parser], help='(default) Info about the analysis file', add_help=False, allow_abbrev=False)
 
     common_parser = subparsers.add_parser(None, parents=[chart_select_parser], add_help=False, allow_abbrev=False)
-    common_parser.add_argument('-p', metavar='project_path', type=str, nargs='*', default=[], help='Adds a workspace path to filesystem directory mapping (format: "/project=.")')
+    common_parser.add_argument('-p', metavar='project_path', type=str, action='append', default=[], help='Adds a workspace path to filesystem directory mapping (format: "/project=."); can be repeated')
     common_parser.add_argument('-w', metavar='workspace_directory', type=str, nargs=1, default=[None], help='The workspace directory. Acts as a fallback after -p. The input patterns are relative to this')
-    common_parser.add_argument('-D', metavar='properties', dest='properties', type=str, nargs='*', default=[], help='Extra properties to pass to the chart script, format: key=value')
+    common_parser.add_argument('-D', metavar='properties', dest='properties', type=str, action='append', default=[], help='Extra property to pass to the chart script, format: key=value; can be repeated')
     common_parser.add_argument('-s', dest="suppress_print", default=False, action='store_true', help='Suppress `print` from chart scripts')
 
     run_parser = subparsers.add_parser('run', help='Run a selected chart', parents=[common_parser], add_help=False, allow_abbrev=False)

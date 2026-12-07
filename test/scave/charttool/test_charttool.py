@@ -47,6 +47,15 @@ expect_error(charttool("info", aloha_anf, "0", "nonexistent"), 'String "nonexist
 r = expect_ok(charttool("info", aloha_anf, "-i", "0", "3"), "chart selectors after an option")
 check("2 of 6 charts selected" in r.stdout, f"chart selectors after an option: {r.stdout}")
 
+# run: -D and -F take one value each, so the chart selectors may follow them
+def echo_chart(name):
+    chart = load_chart_templates()["barchart_mpl"].create_chart(name=name)
+    chart.script = "from omnetpp.scave import chart\nprint(chart.get_name() + ': ' + repr(chart.get_property('title')) + ' ' + repr(chart.get_property('extra')))\n"
+    return chart
+Analysis(items=[echo_chart("First"), echo_chart("Second")]).to_anf_file(os.path.join(WORK_DIR, "echo.anf"))
+r = expect_ok(charttool("run", "echo.anf", "--no-show", "-D", "title=a b", "-D", "extra=1", "1"), "run -D with a chart selector after it")
+check("Second: 'a b' '1'" in r.stdout and "First" not in r.stdout, f"run -D with a chart selector after it: {r.stdout!r}")
+
 def script_chart(name, script):
     chart = load_chart_templates()["barchart_mpl"].create_chart(name=name)
     chart.script = script
