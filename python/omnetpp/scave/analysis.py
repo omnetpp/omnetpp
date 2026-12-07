@@ -570,6 +570,7 @@ class Analysis:
         chart_module.properties.update(extra_props)
 
         plt.clf()
+        utils._clear_exported_files()
 
         global _show_called
         _show_called = False
@@ -619,6 +620,11 @@ class Analysis:
         with extra properties that instruct the chart script to perform image export.
         (It is assumed that the chart script invokes `utils.export_image_if_needed()`
         or implements equivalent functionality).
+
+        Returns the name of the file where the chart is expected to put the
+        image, or None if `enforce=False` and there is no such file. The file
+        may be one left there earlier: `utils.get_exported_files()` tells which
+        files this run wrote.
         """
         props = dict()
         props.update(chart.properties)
@@ -656,6 +662,11 @@ class Analysis:
         with extra properties that instruct the chart script to perform data export.
         (It is assumed that the chart script invokes `utils.export_data_if_needed()`
         or implements equivalent functionality).
+
+        Returns the name of the file where the chart is expected to put the
+        data, or None if `enforce=False` and there is no such file. The file
+        may be one left there earlier: `utils.get_exported_files()` tells which
+        files this run wrote.
         """
         props = dict()
         props.update(extra_props)

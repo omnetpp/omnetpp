@@ -41,6 +41,21 @@ def set_verbose_export(v):
     global verbose_export
     verbose_export = v
 
+_exported_files = [] # absolute paths, in the order of writing
+
+def get_exported_files():
+    """
+    Returns the files that export_image_if_needed() and export_data_if_needed()
+    have written since the list was last cleared, as absolute paths in the order
+    of writing. `Analysis.run_chart()` clears the list before it runs the chart
+    script, so after it (or `export_image()` / `export_data()`) returns, the
+    list holds the files that chart exported.
+    """
+    return list(_exported_files)
+
+def _clear_exported_files():
+    _exported_files.clear()
+
 def _import_scave_bindings():
     module_suffixes = ["", "_dbg", "_sanitize"]
 
@@ -1711,6 +1726,7 @@ def export_image_if_needed(props):
             # an ugly error message ("During handling of the above exception, another
             # exception occurred") if this fails too, e.g. due to an invalid "format" parameter
             plt.savefig(filepath, format=format, dpi=dpi, backend=backend)
+        _exported_files.append(os.path.abspath(filepath))
         global verbose_export
         if verbose_export:
             print(f'Exported image to: "{filepath}" as {format}')
@@ -1849,6 +1865,7 @@ def export_data_if_needed(df, props, **kwargs):
                 pd.option_context('display.max_columns', None,
                                   'display.max_colwidth', None):
             _export_df_as(df, format, filepath, **kwargs)
+            _exported_files.append(os.path.abspath(filepath))
             global verbose_export
             if verbose_export:
                 print(f'Exported data to: "{filepath}" as {format}')
