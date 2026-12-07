@@ -19,6 +19,7 @@ import matplotlib.pyplot as plt
 import omnetpp.scave.impl.results_nativemodule as results_module
 import omnetpp.scave.impl.chart_charttool as chart_module
 import omnetpp.scave.utils as utils
+from omnetpp.scave.chartproperties import PropertyInfo, PropertyError, collect_property_info, check_dialog_page_content
 from omnetpp.scave.workspace import Workspace # defined there; also available from this module, as before
 
 from ._version import __version__
@@ -159,6 +160,14 @@ class Chart:
         return Chart(name=self.name, type=self.type, template=self.template, icon=self.icon, script=self.script,
                      dialog_pages=[DialogPage(page.id, page.label, page.content) for page in self.dialog_pages],
                      properties=self.properties, created_with=self.created_with, result_types=self.result_types)
+
+    def get_property_info(self):
+        """
+        Returns the description of the properties that the dialog pages of
+        the chart define, as an ordered dictionary of property name to
+        `PropertyInfo`. See `collect_property_info()`.
+        """
+        return collect_property_info(self.dialog_pages)
 
     def __repr__(self):
         return f"Chart(type='{self.type}',name='{self.name}',id={self.id})"

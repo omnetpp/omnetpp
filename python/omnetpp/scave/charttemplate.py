@@ -5,6 +5,7 @@ Loading and instantiating chart templates.
 import os, sys, glob, time
 import omnetpp.scave.analysis as analysis
 import xml.etree.ElementTree as ET
+import omnetpp.scave.chartproperties as chartproperties
 
 from ._version import __version__
 
@@ -43,6 +44,14 @@ class ChartTemplate:
 
     def __repr__(self):
         return self.id
+
+    def get_property_info(self):
+        """
+        Returns the description of the editable properties of the charts
+        created from this template, as an ordered dictionary of property
+        name to `PropertyInfo`. See `chartproperties.collect_property_info()`.
+        """
+        return chartproperties.collect_property_info(self.dialog_pages)
 
     def create_chart(self, id:int=None, name:str=None, props=None):
         """
@@ -171,75 +180,10 @@ def load_chart_template(properties_file):
     return ChartTemplate(id=id, name=name, type=type, icon=icon, script=script, dialog_pages=dialog_pages, properties=properties,
                          result_types=resultTypes, description=description)
 
-# When creating a chart, the IDE initializes many plot properties using default values
-# from the PlotProperty class. Since we cannot access the Java class directly, here is
-# a copy of those default values. Run PlotProperty.dump() to re-generate this list.
-_plot_prop_defaults = {
-    'Axes.Grid' : 'Major',
-    'Axes.GridColor' : 'grey80',
-    'Axis.Label.Font' : 'Arial-regular-8',
-    'Axis.Title.Font' : 'Arial-regular-8',
-    'Bar.Color' : 'grey80',
-    'Bar.OutlineColor' : 'black',
-    'Bar.Placement' : 'Aligned',
-    'Bars.Baseline.Color' : 'grey80',
-    'Bars.Baseline' : '0.0',
-    'Hist.Bar' : 'Solid',
-    'Hist.Color' : 'blue',
-    'Hist.Cumulative' : 'false',
-    'Hist.Density' : 'false',
-    'Hist.ShowOverflowCell' : 'false',
-    'Insets.BackgroundColor' : '#F6F5F4',
-    'Insets.LineColor' : 'black',
-    'Legend.Anchoring' : 'North',
-    'Legend.Border' : 'false',
-    'Legend.Display' : 'true',
-    'Legend.Font' : 'Arial-regular-8',
-    'Legend.Position' : 'Inside',
-    'Line.Color' : 'blue',
-    'Line.Display' : 'true',
-    'Line.DrawStyle' : 'linear',
-    'Line.Style' : 'solid',
-    'Line.Width' : '1.5',
-    'Plot.Antialias' : 'true',
-    'Plot.BackgroundColor' : 'white',
-    'Plot.Caching' : 'true',
-    'Plot.Title.Color' : 'black',
-    'Plot.Title.Font' : 'Arial-regular-10',
-    'Plot.Title' : '',
-    'Symbols.Size' : '4',
-    'Symbols.Type' : 'Square',
-    'X.Axis.Labels.Show' : 'true',
-    'X.Axis.Log' : 'false',
-    'X.Axis.Max' : 'Infinity',
-    'X.Axis.Min' : '-Infinity',
-    'X.Axis.Title.Show' : 'true',
-    'X.Axis.Title' : '',
-    'X.Label.RotateBy' : '0',
-    'X.Label.Wrap' : 'true',
-    'Y.Axis.Labels.Show' : 'true',
-    'Y.Axis.Log' : 'false',
-    'Y.Axis.Max' : 'Infinity',
-    'Y.Axis.Min' : '-Infinity',
-    'Y.Axis.Title.Show' : 'true',
-    'Y.Axis.Title' : '',
-}
 
 def _collect_editable_properties(dialog_pages):
     """Helper for load_chart_template()"""
-    props = {}
-    for page in dialog_pages:
-        root = ET.fromstring(page.content)
-        for e in root.iter():
-            id = e.attrib.get('{http://sweet_swt.sf.net/xswt}id')
-            if id is not None:
-                default = e.attrib.get('{http://sweet_swt.sf.net/xswt}id.default')
-                if default is None and id in _plot_prop_defaults:
-                    default = _plot_prop_defaults[id]
-                if default is None:
-                    default = ""
-                props[id] = default
-    return props
+    return { key: info.default for key, info in chartproperties.collect_property_info(dialog_pages).items() }
 
 def _read_properties_file(filename):
     """Helper for load_chart_template()"""
