@@ -40,8 +40,8 @@ def parse_command_line():
 
     chart_select_parser = argparse.ArgumentParser(parents=[root_parser], add_help=False, allow_abbrev=False)
     chart_select_parser.add_argument('anf_file', type=str, nargs=1, default="", help='The Analysis (.anf) file')
-    chart_select_parser.add_argument('-i', metavar='indices', type=str, nargs=1, help='Selects charts with the given indices, example: 1,3,6-10 (see "info" command; conflicts with -n)')
-    chart_select_parser.add_argument('-n', metavar='substring', type=str, nargs=1, help='Select charts that have the given substring in their names/paths (conflicts with -i)')
+    chart_select_parser.add_argument('-i', metavar='indices', type=str, action='append', default=[], help='Selects charts with the given indices, example: 1,3,6-10 (see "info" command); can be repeated')
+    chart_select_parser.add_argument('-n', metavar='substring', type=str, action='append', default=[], help='Select charts that have the given substring in their names/paths; can be repeated')
     chart_select_parser.add_argument('charts', type=str, nargs="*", default="", help='Select charts to operate on. Accepts any number of both index ranges (like -i) and name/path substrings (like -n).')
 
     info_parser = subparsers.add_parser('info', parents=[chart_select_parser], help='(default) Info about the analysis file', add_help=False, allow_abbrev=False)
@@ -152,12 +152,8 @@ def split_keyvalue(s, where):
 def select_charts(args, analysis, all_charts):
     selected_charts = []
 
-    if args.i and args.n:
-        # this technically works now, keeping the restriction for backward compatibility
-        raise RuntimeError("Do not use -i and -n together.")
-
-    indices = (args.i or []).copy()
-    names = (args.n or []).copy()
+    indices = list(args.i)
+    names = list(args.n)
 
     for chart in args.charts:
         if is_valid_index_range(chart):
