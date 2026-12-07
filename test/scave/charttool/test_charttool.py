@@ -39,6 +39,32 @@ def expect_error(result, expected_text, what):
 shutil.rmtree(WORK_DIR, ignore_errors=True)
 os.makedirs(WORK_DIR)
 
+def make_fixture(anf_file):
+    """
+    Writes an analysis file with folders, using the aloha results:
+    c1, F1 [c2, F2 [c3]], c4. Returns the analysis.
+    """
+    from omnetpp.scave.analysis import Analysis, Folder
+    from omnetpp.scave.charttemplate import load_chart_templates
+    templates = load_chart_templates()
+    def chart(name, template="barchart_mpl", **props):
+        return templates[template].create_chart(name=name, props=props)
+    c1 = chart("Utilization", filter="name =~ channelUtilization:last", groups="iaMean", series="numHosts")
+    c2 = chart("Collisions", filter="name =~ collidedFrames:last", groups="iaMean", series="numHosts")
+    c3 = chart("Nothing", filter="name =~ nonexistent")
+    c4 = chart("Radio states", template="linechart_mpl", filter="name =~ radioState:vector")
+    f2 = Folder(name="Inner", items=[c3])
+    f1 = Folder(name="Outer", items=[c2, f2])
+    analysis = Analysis(inputs=[os.path.relpath(os.path.join(RESULTFILES_DIR, "aloha/PureAlohaExperiment-*.sca"), os.path.dirname(anf_file)),
+                                os.path.relpath(os.path.join(RESULTFILES_DIR, "aloha/PureAlohaExperiment-*.vec"), os.path.dirname(anf_file))],
+                        items=[c1, f1, c4])
+    analysis.to_anf_file(anf_file)
+    return analysis
+
+def ids_of(analysis):
+    """Returns the IDs of c1, F1, c2, F2, c3, c4 in the fixture."""
+    return [item.id for item in analysis.collect_items()]
+
 #
 # chart selection
 #
@@ -46,6 +72,17 @@ aloha_anf = os.path.join(RESULTFILES_DIR, "PureAlohaExperiment.anf")
 expect_error(charttool("info", aloha_anf, "0", "nonexistent"), 'String "nonexistent" does not occur', "a name substring that matches nothing, after one that matches")
 r = expect_ok(charttool("info", aloha_anf, "-i", "0", "3"), "chart selectors after an option")
 check("2 of 6 charts selected" in r.stdout, f"chart selectors after an option: {r.stdout}")
+
+fixture = make_fixture(os.path.join(WORK_DIR, "fixture.anf"))
+
+# the general options (-g, -v, -l) are accepted before the command, too; also with the default command
+plain = expect_ok(charttool("info", "fixture.anf"), "info").stdout
+for args in [["-v", "info", "fixture.anf"], ["-g", "-l", "DEBUG", "info", "fixture.anf"], ["--log-level=INFO", "-v", "fixture.anf"], ["info", "fixture.anf", "-v", "-l", "ERROR"]]:
+    check(expect_ok(charttool(*args), f"general options: {args}").stdout == plain, f"general options: {args}")
+r = expect_ok(charttool("-v", "templates"), "-v templates")
+check(r.stdout.startswith("Loading from: ") and r.stdout == expect_ok(charttool("templates", "-v"), "templates -v").stdout, "-v before the command is the same as after it")
+r = charttool("-x", "info", "fixture.anf")
+check(r.returncode == 2 and "-x" in r.stderr, f"an unknown option before the command: exit code {r.returncode}, stderr: {r.stderr}")
 
 # run: -D and -F take one value each, so the chart selectors may follow them
 def echo_chart(name):

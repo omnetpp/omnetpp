@@ -35,8 +35,8 @@ def parse_command_line():
 
     root_parser = argparse.ArgumentParser()
     root_parser.add_argument('-g', dest="debug", default=False, action='store_true', help='Debug: Print stack trace on error')
-    root_parser.add_argument('-v', dest="verbose", default=False, action='store_true', help='Verbose operation')
-    root_parser.add_argument("-l", "--log-level", choices=["ERROR", "WARN", "INFO", "DEBUG"], default="WARN", help="Sets the log level")
+    root_parser.add_argument('-v', dest="verbose", default=False, action='store_true', help='Verbose: also print what the tool does, e.g. the files it exports, and where chart templates are loaded from')
+    root_parser.add_argument("-l", "--log-level", choices=["ERROR", "WARN", "INFO", "DEBUG"], default="WARN", help="The level of the log messages of the omnetpp.scave library, which loads the results and runs the charts (default: WARN)")
 
     chart_select_parser = argparse.ArgumentParser(parents=[root_parser], add_help=False, allow_abbrev=False)
     chart_select_parser.add_argument('anf_file', type=str, nargs=1, default="", help='The Analysis (.anf) file')
@@ -74,6 +74,22 @@ def parse_command_line():
     templates_parser.add_argument('--properties', dest="print_properties", default=False, action='store_true', help='Print chart properties')
 
     argv = sys.argv[1:]
+
+    # the general options are also accepted before the command: move them after it
+    general_options = []
+    while argv and argv[0].startswith("-"):
+        if argv[0] in ("-g", "-v") or argv[0].startswith("--log-level="):
+            general_options += argv[:1]
+            argv = argv[1:]
+        elif argv[0] in ("-l", "--log-level") and len(argv) > 1:
+            general_options += argv[:2]
+            argv = argv[2:]
+        else:
+            break
+    if general_options and argv:
+        argv = argv[:1] + general_options + argv[1:]
+    elif general_options:
+        argv = general_options
 
     if argv and argv[0] not in COMMANDS \
             and not argv[0].startswith("-") and argv[0].endswith(".anf"):
