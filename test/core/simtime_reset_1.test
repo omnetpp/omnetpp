@@ -1,0 +1,82 @@
+%description:
+Test that the simulation time is zero while the network is built, also in the
+second and later runs of the same process. Result filters read the simulation
+time in init(), that is, before the initialization of the modules.
+
+%file: test.ned
+
+simple Node
+{
+    @signal[foo];
+    @statistic[foo](record=last(inittime));
+}
+
+network Test
+{
+    submodules:
+        node: Node;
+}
+
+%file: test.cc
+
+#include <omnetpp.h>
+
+using namespace omnetpp;
+
+namespace @TESTNAME@ {
+
+// Replaces each value with the simulation time of the init() call.
+class InitTimeFilter : public cNumericResultFilter
+{
+  private:
+    simtime_t initTime;
+
+  protected:
+    virtual bool process(simtime_t& t, double& value, cObject *details) override {
+        value = initTime.dbl();
+        return true;
+    }
+
+  public:
+    virtual void init(Context *ctx) override {
+        cNumericResultFilter::init(ctx);
+        initTime = simTime();
+    }
+};
+
+Register_ResultFilter("inittime", InitTimeFilter);
+
+class Node : public cSimpleModule
+{
+  private:
+    simtime_t constructionTime = simTime();
+
+  protected:
+    virtual void initialize() override {
+        scheduleAt(10, new cMessage());
+    }
+
+    virtual void handleMessage(cMessage *msg) override {
+        delete msg;
+        emit(registerSignal("foo"), 42.0);
+        recordScalar("constructionTime", constructionTime);
+    }
+};
+
+Define_Module(Node);
+
+}; //namespace
+
+%inifile: test.ini
+[General]
+network = Test
+output-scalar-file = test-${runnumber}.sca
+repeat = 2
+
+%contains-regex: test-0.sca
+scalar Test.node constructionTime 0
+(.*\n)*scalar Test.node foo:last\(inittime\) 0
+
+%contains-regex: test-1.sca
+scalar Test.node constructionTime 0
+(.*\n)*scalar Test.node foo:last\(inittime\) 0
