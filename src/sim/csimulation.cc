@@ -445,6 +445,9 @@ void cSimulation::setupNetwork(cModuleType *network)
     fes->clear();
     cComponent::clearSignalState();
 
+    // result filters and recorders read the simulation time already when the network is built
+    currentSimtime = 0;
+
     simulationStage = CTX_BUILD;
 
     try {
