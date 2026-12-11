@@ -2427,6 +2427,8 @@ class SIM_API cPathFigure : public cAbstractShapeFigure
 class SIM_API cAbstractTextFigure : public cFigure
 {
     private:
+        enum { FL_EXPLICIT_COLOR = 1 << 1 };
+
         Point position;
         Color color;  // note: tkpath's text supports separate colors and opacity for fill and outline -- ignore because probably SWT doesn't support it!
         double opacity = 1;
@@ -2563,6 +2565,9 @@ class SIM_API cAbstractTextFigure : public cFigure
          * Returns the text color.
          */
         virtual const Color& getColor() const  {return color;}
+
+        /** Returns whether a text color was assigned. A renderer may use its palette when none was assigned. */
+        bool hasExplicitColor() const {return flags & FL_EXPLICIT_COLOR;}
 
         /**
          * Sets the text color. The default color is black.

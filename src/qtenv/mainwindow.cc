@@ -80,6 +80,28 @@ MainWindow::MainWindow(Qtenv *env, QWidget *parent) :
 {
     ui->setupUi(this);
 
+    setThemedIcon(ui->actionOneStep, ":/tools/step");
+    setThemedIcon(ui->actionRun, ":/tools/run");
+    setThemedIcon(ui->actionSetUpConfiguration, ":/tools/newrun");
+    setThemedIcon(ui->actionStop, ":/tools/stop");
+    setThemedIcon(ui->actionFastRun, ":/tools/fast");
+    setThemedIcon(ui->actionExpressRun, ":/tools/express");
+    setThemedIcon(ui->actionRunUntil, ":/tools/until");
+    setThemedIcon(ui->actionLoadNedFile, ":/tools/loadned");
+    setThemedIcon(ui->actionConcludeSimulation, ":/tools/finish");
+    setThemedIcon(ui->actionEventlogRecording, ":/tools/recordeventlog");
+    setThemedIcon(ui->actionFindInspectObjects, ":/tools/findobj");
+    setThemedIcon(ui->actionVerticalLayout, ":/tools/vertical");
+    setThemedIcon(ui->actionHorizontalLayout, ":/tools/horizontal");
+    setThemedIcon(ui->actionTimeline, ":/tools/fes");
+    setThemedIcon(ui->actionPreferences, ":/tools/config");
+    setThemedIcon(ui->actionDebugNextEvent, ":/tools/debugnextevent");
+    setThemedIcon(ui->actionRebuildNetwork, ":/tools/rebuild");
+    setThemedIcon(ui->actionRecordVideo, ":/tools/recordvideo");
+    setThemedIcon(ui->actionShowAnimationParams, ":/tools/props");
+    setThemedIcon(ui->actionDebugOnErrors, ":/tools/debugger");
+    setThemedIcon(ui->actionMainMenu, ":/tools/menu");
+
     stopDialog = new StopDialog(this);
     fileEditor = new FileEditor(this);
 
@@ -474,6 +496,21 @@ void MainWindow::updateSpeedSlider()
     slider->setValue(playbackSpeedToSliderValue(duc->getPlaybackSpeed()));
     slider->setToolTip("Playback speed: " + QString::number(duc->getPlaybackSpeed(), 'f', 2));
     slider->blockSignals(blocked);
+}
+
+void MainWindow::changeEvent(QEvent *event)
+{
+    QMainWindow::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange && !styleSheetRefreshPending) {
+        styleSheetRefreshPending = true;
+        // Qt resolves palette() references in cached stylesheet rules during polish.
+        QTimer::singleShot(0, this, [this] {
+            if (!styleSheet().isEmpty())
+                setStyleSheet(styleSheet());
+            env->notifyPaletteChanged();
+            styleSheetRefreshPending = false;
+        });
+    }
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)

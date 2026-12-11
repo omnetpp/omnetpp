@@ -19,6 +19,7 @@
 #include <QtWidgets/QPushButton>
 #include <QtCore/QRegularExpression>
 #include "qtenv.h"
+#include "qtutil.h"
 
 namespace omnetpp {
 namespace qtenv {
@@ -28,6 +29,7 @@ LogFindDialog::LogFindDialog(QWidget *parent, QString lastText, SearchFlags opti
     ui(new Ui::LogFindDialog)
 {
     ui->setupUi(this);
+    setWindowIcon(themedIcon(":/tools/find"));
     setFont(getQtenv()->getBoldFont());
 
     ui->text->setText(lastText);

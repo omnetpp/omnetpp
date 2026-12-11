@@ -25,6 +25,7 @@
 #include "qtenv.h"
 #include "inspectorfactory.h"
 #include "histograminspector.h"
+#include "qtutil.h"
 #include "histograminspectorconfigdialog.h"
 
 static const double X_RANGE = 1;  // use when minX>=maxX
@@ -63,7 +64,7 @@ HistogramInspector::HistogramInspector(QWidget *parent, bool isTopLevel, Inspect
     addTopLevelToolBarActions(toolBar);
 
     toolBar->addSeparator();
-    setUpBinsAction = toolBar->addAction(QIcon(":/tools/setupbins"), "Set bins up now", this, SLOT(onSetUpBinsClicked()));
+    setUpBinsAction = setThemedIcon(toolBar->addAction("Set bins up now", this, SLOT(onSetUpBinsClicked())), ":/tools/setupbins");
 
     QVBoxLayout *layout = new QVBoxLayout();
     layout->addWidget(toolBar);

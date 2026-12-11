@@ -23,6 +23,7 @@
 #include <cassert>
 #include <sstream>
 #include <cinttypes> // PRId64
+#include <QtGui/QAction>
 #include <QtGui/QPainter>
 #include <QtWidgets/QGraphicsView>
 #include <QtWidgets/QGraphicsEffect>
@@ -70,6 +71,29 @@ namespace omnetpp {
 namespace qtenv {
 
 #define INSPECTORLISTBOX_MAX_ITEMS    100000
+
+QString themedIconPath(const QString& path)
+{
+    return getQtenv()->isDarkIconTheme() ? ":/dark" + path.mid(1) : path;
+}
+
+QIcon themedIcon(const QString& path)
+{
+    return QIcon(themedIconPath(path));
+}
+
+QAction *setThemedIcon(QAction *action, const QString& path)
+{
+    static constexpr char pathProperty[] = "qtenvIconPath";
+    if (!action->property(pathProperty).isValid()) {
+        QObject::connect(getQtenv(), &Qtenv::paletteChanged, action, [action] {
+            action->setIcon(themedIcon(action->property(pathProperty).toString()));
+        });
+    }
+    action->setProperty(pathProperty, path);
+    action->setIcon(themedIcon(path));
+    return action;
+}
 
 QColor parseColor(const char *name, const QColor& fallbackColor)
 {

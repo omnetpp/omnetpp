@@ -65,6 +65,7 @@ LogFilterDialog::LogFilterDialog(QWidget *parent, cModule *rootModule, const std
     ui(new Ui::logfilterdialog)
 {
     ui->setupUi(this);
+    setWindowIcon(themedIcon(":/tools/filter"));
     setFont(getQtenv()->getBoldFont());
 
     Q_ASSERT(rootModule);

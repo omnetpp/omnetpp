@@ -22,6 +22,8 @@
 #include <QtGui/QPainter>
 #include <QtGui/QFontMetricsF>
 #include <QtCore/QDebug>
+#include <QtWidgets/QApplication>
+#include <QtWidgets/QGraphicsScene>
 #include "qtenv.h"
 #include "qtutil.h"
 
@@ -195,11 +197,10 @@ OutlinedTextItem::OutlinedTextItem(QGraphicsItem *parent)
 
     outlineItem->setBrush(Qt::NoBrush);
     QColor col = parseColor("grey82");
-    col.setAlphaF(0.6);  // 4 pixels wide, so 2 pixels will go outwards
-    outlineItem->setPen(QPen(col, 4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-
+    col.setAlphaF(0.6);
     fillItem->setPen(Qt::NoPen);
-    // the default brush is good for fillItem
+    haloPen = QPen(col, 4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    updatePaletteColors(QApplication::palette());
 
     // Makes scrolling the module (with many submodules) a lot faster while
     // not degrading performance, but using (hopefully just) a bit more memory.
@@ -274,20 +275,52 @@ void OutlinedTextItem::setFont(const QFont &font)
 
 void OutlinedTextItem::setPen(const QPen& pen)
 {
-    if (pen != outlineItem->pen()) {
+    if (pen != haloPen) {
         prepareGeometryChange();
-        outlineItem->setPen(pen);
-        // simple update() is broken, see https://bugreports.qt.io/browse/QTBUG-60143
-        update(boundingRect());
+        haloPen = pen;
+        updatePaletteColors(QApplication::palette());
     }
 }
 
 void OutlinedTextItem::setBrush(const QBrush& brush)
 {
-    if (brush != fillItem->brush()) {
-        fillItem->setBrush(brush);
+    if (brush != textBrush) {
+        textBrush = brush;
+        updatePaletteColors(QApplication::palette());
+    }
+}
+
+void OutlinedTextItem::setTextPaletteRole(QPalette::ColorRole role)
+{
+    if (textPaletteRole != role) {
+        textPaletteRole = role;
+        updatePaletteColors(QApplication::palette());
+    }
+}
+
+void OutlinedTextItem::updatePaletteColors(const QPalette& palette)
+{
+    QPen outline = haloPen;
+    QBrush fill = textBrush;
+    if (fill.style() == Qt::NoBrush) {
+        fill = palette.brush(textPaletteRole);
+        QColor haloColor = palette.base().color();
+        haloColor.setAlphaF(haloPen.color().alphaF());
+        outline.setColor(haloColor);
+    }
+    if (fill != fillItem->brush() || outline != outlineItem->pen()) {
+        fillItem->setBrush(fill);
+        outlineItem->setPen(outline);
         update(boundingRect());
     }
+}
+
+void OutlinedTextItem::updateScenePalette(QGraphicsScene *scene)
+{
+    const QPalette& palette = QApplication::palette();
+    for (auto *item : scene->items())
+        if (auto *textItem = dynamic_cast<OutlinedTextItem *>(item))
+            textItem->updatePaletteColors(palette);
 }
 
 void OutlinedTextItem::setBackgroundBrush(const QBrush& brush)
@@ -370,6 +403,7 @@ void MultiLineOutlinedTextItem::setText(const QString &text)
                 newItem->setFont(first->font());
                 newItem->setPen(first->pen());
                 newItem->setBrush(first->brush());
+                newItem->setTextPaletteRole(first->getTextPaletteRole());
                 newItem->setBackgroundBrush(first->backgroundBush());
                 newItem->setHaloEnabled(first->isHaloEnabled());
             }
@@ -414,6 +448,12 @@ void MultiLineOutlinedTextItem::setPen(const QPen &pen) {
 void MultiLineOutlinedTextItem::setBrush(const QBrush &brush) {
     for (auto i : textItems)
         i->setBrush(brush);
+}
+
+void MultiLineOutlinedTextItem::setTextPaletteRole(QPalette::ColorRole role)
+{
+    for (auto *item : textItems)
+        item->setTextPaletteRole(role);
 }
 
 void MultiLineOutlinedTextItem::setBackgroundBrush(const QBrush &brush) {

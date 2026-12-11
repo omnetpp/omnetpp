@@ -27,6 +27,8 @@
 #include <QtGui/QFont>
 #include <QtCore/QDebug>
 
+class QAction;
+
 namespace omnetpp {
 
 class cPar;
@@ -43,6 +45,10 @@ enum StripNamespace
 
 class LogInspector;
 class ModuleInspector;
+
+QString themedIconPath(const QString& path);
+QIcon themedIcon(const QString& path);
+QAction *setThemedIcon(QAction *action, const QString& path);
 
 // wraps the one in common to be more convenient, also adds support for a fallback color
 // and accepts 2 special values: "-" (the fallback), and "transparent" (obvious)

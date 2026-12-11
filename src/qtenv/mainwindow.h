@@ -140,6 +140,9 @@ public Q_SLOTS:
     // Will do no harm if called multiple times, or without any enterLayoutingMode call at all.
     void exitLayoutingMode();
 
+protected:
+    void changeEvent(QEvent *event) override;
+
 protected Q_SLOTS:
     void on_actionVerticalLayout_triggered(bool checked);
     void on_actionHorizontalLayout_triggered(bool checked);
@@ -183,6 +186,7 @@ private:
     Ui::MainWindow *ui;
     Qtenv *env;
     StopDialog *stopDialog = nullptr;
+    bool styleSheetRefreshPending = false;
     QSlider *slider;
     QList<int> timeLineSize;
     bool showStatusDetails;

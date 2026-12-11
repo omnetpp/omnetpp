@@ -76,11 +76,11 @@ QToolBar *CanvasInspector::createToolbar()
     toolbar->addSeparator();
 
     // canvas-specfic
-    QAction *action = toolbar->addAction(QIcon(":/tools/redraw"), "Redraw (Ctrl+R)", this, SLOT(redraw()));
+    QAction *action = setThemedIcon(toolbar->addAction("Redraw (Ctrl+R)", this, SLOT(redraw())), ":/tools/redraw");
     action->setShortcut(QKeySequence((int)Qt::CTRL | Qt::Key_R));
-    action = toolbar->addAction(QIcon(":/tools/zoomin"), "Zoom in (Ctrl+Plus)", this, SLOT(zoomIn()));
+    action = setThemedIcon(toolbar->addAction("Zoom in (Ctrl+Plus)", this, SLOT(zoomIn())), ":/tools/zoomin");
     action->setShortcut(QKeySequence((int)Qt::CTRL | Qt::Key_Plus));
-    action = toolbar->addAction(QIcon(":/tools/zoomout"), "Zoom out (Ctrl+Minus)", this, SLOT(zoomOut()));
+    action = setThemedIcon(toolbar->addAction("Zoom out (Ctrl+Minus)", this, SLOT(zoomOut())), ":/tools/zoomout");
     action->setShortcut(QKeySequence((int)Qt::CTRL | Qt::Key_Minus));
 
     toolbar->setAutoFillBackground(true);

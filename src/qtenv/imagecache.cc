@@ -257,12 +257,11 @@ QPixmap ImageCache::getTintedPixmap(const char *nameWithSize, const QColor &tint
 
 QIcon ImageCache::getObjectIcon(cObject *object)
 {
-    const char *name = getObjectIconName(object);
-
-    if (!containsKey(objectIcons, name))
-        objectIcons[name] = new QIcon(QString(":/objects/") + name);
-
-    return *objectIcons[name];
+    QString path = themedIconPath(QString(":/objects/") + getObjectIconName(object));
+    auto& icon = objectIcons[path.toStdString()];
+    if (!icon)
+        icon = new QIcon(path);
+    return *icon;
 }
 
 

@@ -181,6 +181,7 @@ CompoundModuleItem::CompoundModuleItem(QGraphicsItem *parent) :
     // grid lines will be at Z = 0
 
     nameLabelItem = new OutlinedTextItem(this);
+    nameLabelItem->setHaloEnabled(false);
     // just moving it off the left border outline
     nameLabelItem->setPos(area.topLeft() + QPointF(2, 2));
     nameLabelItem->setZValue(1);
@@ -301,9 +302,10 @@ void CompoundModuleItem::setNameLabelTooltip(const QString &text)
 int CompoundModuleItem::addText(const CompoundModuleItem::TextData& data)
 {
     auto item = new OutlinedTextItem(this);
+    item->setHaloEnabled(false);
     item->setPos(data.position);
     item->setText(data.text);
-    item->setBrush(data.color);
+    item->setBrush(data.color.isValid() ? QBrush(data.color) : QBrush());
     item->setZValue(2);
 
     texts.append(data);
@@ -365,7 +367,7 @@ void CompoundModuleItemUtil::setupFromDisplayString(CompoundModuleItem *cmi, cMo
     cmi->setZoomFactor(zoomFactor);
     cmi->setArea(border);
 
-    cmi->setBackgroundColor(parseColor(dsa.getTagArg("bgb", 2, buffer), parseColor("grey82")));
+    cmi->setBackgroundColor(parseColor(dsa.getTagArg("bgb", 2, buffer), Qt::transparent));
     cmi->setOutlineColor(parseColor(dsa.getTagArg("bgb", 3, buffer), colors::BLACK));
     cmi->setOutlineWidth(dsa.getTagArgAsDouble("bgb", 4, 2.0));
 
@@ -421,7 +423,7 @@ void CompoundModuleItemUtil::setupFromDisplayString(CompoundModuleItem *cmi, cMo
                          dsa.getTagArgAsDouble(tagName.c_str(), 0),
                          dsa.getTagArgAsDouble(tagName.c_str(), 1)),
                      dsa.getTagArg(tagName.c_str(), 2, buffer),
-                     parseColor(dsa.getTagArg(tagName.c_str(), 3, buffer), colors::BLACK));
+                     parseColor(dsa.getTagArg(tagName.c_str(), 3, buffer)));
 
         ++textIndex;
     }

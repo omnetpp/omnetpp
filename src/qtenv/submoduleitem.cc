@@ -16,6 +16,8 @@
 
 #include "submoduleitem.h"
 
+#include <algorithm>
+#include "connectionitem.h"
 #include "qtenv.h"
 #include "qtutil.h"
 #include "graphicsitems.h"
@@ -135,7 +137,7 @@ void SubmoduleItemUtil::setupFromDisplayString(SubmoduleItem *si, cModule *mod)
     }
 
     const char *textColor = dsa.getTagArg("t", 2, buffer);
-    auto color = parseColor(textColor, colors::BLUE);
+    auto color = parseColor(textColor);
 
     // have to be last, position and color cobble `buffer`
     const char *text = dsa.getTagArg("t", 0, buffer);
@@ -197,7 +199,12 @@ void SubmoduleItem::updateNameItem()
     };
 
     nameItem->setText(nameLabel);
-    nameItem->setPos(-nameItem->textRect().width() / 2, shapeImageBoundingRect().height() / 2 + 2);
+    const QRectF label = nameItem->textRect();
+    const QRectF bounds = shapeImageBoundingRect();
+    // At the end of a thin horizontal bar, the label leaves the middle free for connections.
+    bool isHorizontalBar = shape == SHAPE_RECT && !imageItem && bounds.height() <= label.height()
+            && bounds.width() > 4 * std::max(bounds.height(), label.width());
+    nameItem->setPos(isHorizontalBar ? bounds.left() + 4 : -label.width() / 2, bounds.bottom() + 2);
 }
 
 void SubmoduleItem::realignAnchoredItems()
@@ -313,6 +320,10 @@ SubmoduleItem::SubmoduleItem(cModule *mod, GraphicsLayer *rangeLayer)
     nameItem = new OutlinedTextItem(this);
     queueItem = new OutlinedTextItem(this);
     textItem = new MultiLineOutlinedTextItem(this);
+    textItem->setTextPaletteRole(QPalette::Link);
+    nameItem->setHaloEnabled(false);
+    queueItem->setHaloEnabled(false);
+    textItem->setHaloEnabled(false);
 
     connect(this, SIGNAL(xChanged()), this, SLOT(onPositionChanged()));
     connect(this, SIGNAL(yChanged()), this, SLOT(onPositionChanged()));
@@ -503,9 +514,22 @@ void SubmoduleItem::setInfoText(const QString& text, TextPos pos, const QColor& 
         textColor = color;
 
         textItem->setText(text);
-        textItem->setBrush(color);
+        textItem->setBrush(color.isValid() ? QBrush(color) : QBrush());
         realignAnchoredItems();
     }
+}
+
+void SubmoduleItem::updateLabelHalos(const std::vector<const ConnectionItem *>& connections)
+{
+    auto updateHalo = [&connections](auto *item) {
+        const QRectF bounds = item->mapRectToScene(item->textRect());
+        bool crossesLine = item->isVisible() && !bounds.isEmpty()
+                && std::any_of(connections.begin(), connections.end(),
+                        [&bounds](const ConnectionItem *connection) { return connection->intersectsLine(bounds); });
+        item->setHaloEnabled(crossesLine);
+    };
+    updateHalo(nameItem);
+    updateHalo(textItem);
 }
 
 void SubmoduleItem::setRangeLayer(GraphicsLayer *layer)

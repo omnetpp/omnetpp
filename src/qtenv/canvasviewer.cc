@@ -35,9 +35,8 @@ CanvasViewer::CanvasViewer()
 
     setScene(new QGraphicsScene());
     scene()->addItem(figureLayer);
+    connect(getQtenv(), &Qtenv::paletteChanged, this, [this] { OutlinedTextItem::updateScenePalette(scene()); });
 
-    // that beautiful green shade behind everything
-    setBackgroundBrush(colors::LIGHTGREEN);
     setAlignment(Qt::AlignLeft | Qt::AlignTop);
 }
 

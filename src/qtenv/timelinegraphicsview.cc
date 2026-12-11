@@ -198,6 +198,13 @@ QVector<cMessage *> TimeLineGraphicsView::getMessages()
     return messages;
 }
 
+void TimeLineGraphicsView::changeEvent(QEvent *event)
+{
+    QGraphicsView::changeEvent(event);
+    if (event->type() == QEvent::PaletteChange && scene())
+        rebuildScene();
+}
+
 void TimeLineGraphicsView::resizeEvent(QResizeEvent *event)
 {
     rebuildScene();

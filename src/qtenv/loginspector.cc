@@ -82,32 +82,32 @@ LogInspector::LogInspector(QWidget *parent, bool isTopLevel, InspectorFactory *f
 
     toMessagesModeAction = new QAction(this);
     toMessagesModeAction->setCheckable(true);
-    toMessagesModeAction->setIcon(QIcon(":/tools/pkheader"));
+    setThemedIcon(toMessagesModeAction, ":/tools/pkheader");
     toMessagesModeAction->setText("Message/Packet Traffic");
     connect(toMessagesModeAction, SIGNAL(triggered()), this, SLOT(toMessagesMode()));
     // no hotkey, no need to "add" it
 
     toLogModeAction = new QAction(this);
     toLogModeAction->setCheckable(true);
-    toLogModeAction->setIcon(QIcon(":/tools/log"));
+    setThemedIcon(toLogModeAction, ":/tools/log");
     toLogModeAction->setText("Log");
     connect(toLogModeAction, SIGNAL(triggered()), this, SLOT(toLogMode()));
     // no hotkey, no need to "add" it
 
-    findAction = new QAction(QIcon(":/tools/find"), "&Find...", this);
+    findAction = setThemedIcon(new QAction("&Find...", this), ":/tools/find");
     findAction->setToolTip("Find text in window (Ctrl+F)\nUse F3 to find next, Shift+F3 to find previous");
     findAction->setShortcut((int)Qt::ControlModifier | Qt::Key_F);
     connect(findAction, SIGNAL(triggered()), this, SLOT(onFindButton()));
 
-    saveAction = new QAction(QIcon(":/tools/save"), "&Save Window Contents...", this);
+    saveAction = setThemedIcon(new QAction("&Save Window Contents...", this), ":/tools/save");
     connect(saveAction, SIGNAL(triggered()), this, SLOT(saveContent()));
 
-    filterAction = new QAction(QIcon(":/tools/filter"), "Filter...", this);
+    filterAction = setThemedIcon(new QAction("Filter...", this), ":/tools/filter");
     filterAction->setToolTip("Filter window contents (Ctrl+H)");
     filterAction->setShortcut((int)Qt::ControlModifier | Qt::Key_H);
     connect(filterAction, SIGNAL(triggered()), this, SLOT(onFilterButton()));
 
-    clearFilterAction = new QAction(QIcon(":/tools/filter_off"), "Clear Filter", this);
+    clearFilterAction = setThemedIcon(new QAction("Clear Filter", this), ":/tools/filter_off");
     clearFilterAction->setToolTip("Clear content filter");
     //filterAction->setShortcut(Qt::ControlModifier + Qt::Key_H);
     connect(clearFilterAction, SIGNAL(triggered()), this, SLOT(onClearFilterButton()));
@@ -116,7 +116,7 @@ LogInspector::LogInspector(QWidget *parent, bool isTopLevel, InspectorFactory *f
     fMenu->addAction(clearFilterAction);
 
 
-    configureMessagePrinterAction = new QAction(QIcon(":/tools/winconfig"), "C&onfigure Columns and More...", this);
+    configureMessagePrinterAction = setThemedIcon(new QAction("C&onfigure Columns and More...", this), ":/tools/winconfig");
     connect(configureMessagePrinterAction, SIGNAL(triggered()), this, SLOT(onMessagePrinterTagsButton()));
 
     /*
@@ -145,7 +145,7 @@ LogInspector::LogInspector(QWidget *parent, bool isTopLevel, InspectorFactory *f
     addAction(findAgainReverseAction);
 
     // strips the ANSI control sequences, as expected
-    copySelectionAction = new QAction(QIcon(":/tools/copy"), "&Copy", this);
+    copySelectionAction = setThemedIcon(new QAction("&Copy", this), ":/tools/copy");
     connect(copySelectionAction, SIGNAL(triggered()), textWidget, SLOT(copySelectionUnformatted()));
     copySelectionAction->setToolTip("Copy selected text to clipboard\nUse Ctrl+Shift+C to include formatting");
     copySelectionAction->setShortcuts({(int)Qt::ControlModifier | Qt::Key_C, (int)Qt::ControlModifier | Qt::Key_Insert});
@@ -172,13 +172,13 @@ LogInspector::LogInspector(QWidget *parent, bool isTopLevel, InspectorFactory *f
     goToEventAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
     addAction(goToEventAction);
 
-    setBookmarkAction = new QAction(QIcon(":/tools/bookmark_add"), "Set Boo&kmark");
+    setBookmarkAction = setThemedIcon(new QAction("Set Boo&kmark"), ":/tools/bookmark_add");
     connect(setBookmarkAction, SIGNAL(triggered()), this, SLOT(onSetBookmarkAction()));
     setBookmarkAction->setShortcut((int)Qt::CTRL | Qt::Key_M);
     setBookmarkAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
     addAction(setBookmarkAction);
 
-    goToBookmarkAction = new QAction(QIcon(":/tools/bookmark"), "Go to &Bookmark");
+    goToBookmarkAction = setThemedIcon(new QAction("Go to &Bookmark"), ":/tools/bookmark");
     connect(goToBookmarkAction, SIGNAL(triggered()), this, SLOT(onGoToBookmarkAction()));
     goToBookmarkAction->setShortcut((int)Qt::CTRL | Qt::Key_B);
     goToBookmarkAction->setShortcutContext(Qt::WidgetWithChildrenShortcut);
@@ -256,12 +256,12 @@ QToolBar *LogInspector::createToolbar(bool isTopLevel)
         addOwnActions(toolBar);
 
         toolBar->addSeparator();
-        runUntilAction = toolBar->addAction(QIcon(":/tools/mrun"), "Run until next event in this module", this,
-                                            SLOT(runUntil()));
+        runUntilAction = toolBar->addAction("Run until next event in this module", this, SLOT(runUntil()));
+        setThemedIcon(runUntilAction, ":/tools/mrun");
         runUntilAction->setCheckable(true);
 
-        fastRunUntilAction = toolBar->addAction(QIcon(":/tools/mfast"), "Fast run until next event in this module (Ctrl+F4)",
-                                                this, SLOT(fastRunUntil()));
+        fastRunUntilAction = toolBar->addAction("Fast run until next event in this module (Ctrl+F4)", this, SLOT(fastRunUntil()));
+        setThemedIcon(fastRunUntilAction, ":/tools/mfast");
         fastRunUntilAction->setCheckable(true);
         fastRunUntilAction->setShortcut((int)Qt::CTRL | Qt::Key_F4);
 
@@ -298,7 +298,7 @@ void LogInspector::addOwnActions(QToolBar *toolBar)
 void LogInspector::updateFilterActionIcon()
 {
     bool isFilterActive = !excludedModuleIds.empty() || !lineFilterString.empty();
-    filterAction->setIcon(QIcon(isFilterActive ? ":/tools/filter_active" : ":/tools/filter"));
+    setThemedIcon(filterAction, isFilterActive ? ":/tools/filter_active" : ":/tools/filter");
     clearFilterAction->setEnabled(isFilterActive);
 }
 
@@ -558,7 +558,7 @@ void LogInspector::onRightClicked(QPoint globalPos, int lineIndex, int column)
 
         menu->addSeparator();
         if (msg) {
-            menu->addAction(QIcon(":/tools/label"), "Set Sending Time as &Reference", [msg, this]() {
+            menu->addAction(themedIcon(":/tools/label"), "Set Sending Time as &Reference", [msg, this]() {
                 if (EventEntryMessageLinesProvider::getReferenceTime() != msg->getSendingTime()) {
                     EventEntryMessageLinesProvider::setReferenceTime(msg->getSendingTime());
                     Q_EMIT globalMessageFormatChanged();
@@ -569,7 +569,7 @@ void LogInspector::onRightClicked(QPoint globalPos, int lineIndex, int column)
             if (refTime > 0) {
                 std::string refTimeStr = refTime.format(SimTime::getScaleExp(), ".", "'");
                 refTimeStr = stripSuffixes(refTimeStr, "'000");
-                menu->addAction(QIcon(":/tools/label_off"), "Clear Time Reference (=" + QString::fromStdString(refTimeStr) + ")", [this]() {
+                menu->addAction(themedIcon(":/tools/label_off"), "Clear Time Reference (=" + QString::fromStdString(refTimeStr) + ")", [this]() {
                     if (EventEntryMessageLinesProvider::getReferenceTime() != 0) {
                         EventEntryMessageLinesProvider::setReferenceTime(0);
                         Q_EMIT globalMessageFormatChanged();
@@ -589,7 +589,7 @@ void LogInspector::onRightClicked(QPoint globalPos, int lineIndex, int column)
     int bookmarkedLine = textWidget->getContentProvider()->getBookmarkedLineIndex();
 
     if (lineIndex == bookmarkedLine) {
-        menu->addAction(QIcon(":/tools/bookmark_remove"), "C&lear Bookmark", [this] {
+        menu->addAction(themedIcon(":/tools/bookmark_remove"), "C&lear Bookmark", [this] {
             textWidget->getContentProvider()->bookmarkLine(-1);
         });
     }

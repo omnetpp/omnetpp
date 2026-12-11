@@ -27,6 +27,7 @@
 #include "textviewerproviders.h"
 #include "logfinddialog.h"
 #include "qtenv.h"
+#include "qtutil.h"
 
 #include <QtCore/QDebug>
 
@@ -50,14 +51,14 @@ FileEditor::FileEditor(QWidget *parent) : QDialog(parent), ui(new Ui::fileEditor
     connect(ui->plainTextEdit, SIGNAL(customContextMenuRequested(const QPoint &)),
             this, SLOT(onCustomContextMenuRequested(const QPoint &)));
 
-    copySelectionAction = new QAction(QIcon(":/tools/copy"), "&Copy", this);
+    copySelectionAction = setThemedIcon(new QAction("&Copy", this), ":/tools/copy");
     copySelectionAction->setToolTip("Copy selected text to clipboard");
     // we do this opposite of the usual: Hold shift to copy _formatted_ text
     copySelectionAction->setShortcut(QKeySequence((int)Qt::CTRL | (int)Qt::SHIFT | Qt::Key_C));
     connect(copySelectionAction, SIGNAL(triggered(bool)), ui->plainTextEdit, SLOT(copy()));
     addAction(copySelectionAction);
 
-    findAction = new QAction(QIcon(":/tools/find"), "&Find...", this);
+    findAction = setThemedIcon(new QAction("&Find...", this), ":/tools/find");
     findAction->setToolTip("Find string in window");
     findAction->setShortcut(QKeySequence((int)Qt::CTRL | Qt::Key_F));
     connect(findAction, SIGNAL(triggered(bool)), this, SLOT(find()));
@@ -68,7 +69,7 @@ FileEditor::FileEditor(QWidget *parent) : QDialog(parent), ui(new Ui::fileEditor
     connect(findNextAction, SIGNAL(triggered(bool)), this, SLOT(findNext()));
     addAction(findNextAction);
 
-    saveAction = new QAction(QIcon(":/tools/save"), "&Save", this);
+    saveAction = setThemedIcon(new QAction("&Save", this), ":/tools/save");
     saveAction->setToolTip("Save window contents to file");
     saveAction->setShortcut(QKeySequence((int)Qt::CTRL | Qt::Key_S));
     connect(saveAction, SIGNAL(triggered(bool)), this, SLOT(save()));

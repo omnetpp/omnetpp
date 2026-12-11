@@ -238,6 +238,19 @@ void ConnectionItem::updateTextItem()
     }
 }
 
+bool ConnectionItem::intersectsLine(const QRectF& sceneRect) const
+{
+    if (!isVisible() || !lineEnabled || lineColor.alpha() == 0)
+        return false;
+
+    auto intersects = [&sceneRect](const QGraphicsItem *item) {
+        // A cosmetic horizontal or vertical line can have zero width or height in its bounds.
+        return item->isVisible() && item->sceneBoundingRect().adjusted(-0.5, -0.5, 0.5, 0.5).intersects(sceneRect)
+                && item->shape().intersects(item->mapRectFromScene(sceneRect));
+    };
+    return intersects(lineItem) || intersects(arrowItem);
+}
+
 void ConnectionItem::updateArrowItem()
 {
     if (!arrowItem->isVisible() || points.size() < 2) {

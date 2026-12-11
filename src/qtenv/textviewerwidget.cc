@@ -61,15 +61,6 @@ static std::vector<QColor> darkThemeTerminalPalette = {
 TextViewerWidget::TextViewerWidget(QWidget *parent)
     : QAbstractScrollArea(parent)
 {
-    backgroundColor = parent->palette().color(QPalette::Active, QPalette::Base);
-    foregroundColor = parent->palette().color(QPalette::Active, QPalette::Text);
-
-    selectionBackgroundColor = parent->palette().color(QPalette::Active, QPalette::Highlight);
-    selectionForegroundColor = parent->palette().color(QPalette::Active, QPalette::HighlightedText);
-
-    // Initialize terminal palette based on current theme
-    bool isDarkTheme = QApplication::palette().window().color().lightnessF() < 0.6;
-    terminalPalette = isDarkTheme ? darkThemeTerminalPalette : lightThemeTerminalPalette;
     setFrameStyle(QFrame::StyledPanel | QFrame::Sunken);
 
     connect(horizontalScrollBar(), SIGNAL(valueChanged(int)), this, SLOT(scrolledHorizontally(int)));
@@ -887,11 +878,9 @@ void TextViewerWidget::paintEvent(QPaintEvent *event)
 
     QPainter painter(viewport());
 
-    painter.setBackground(backgroundColor);
-    painter.setBrush(foregroundColor);
-
-    QRect r = contentsRect(); // TODO: should this be `viewport()->rect();` instead?
-    painter.fillRect(r, backgroundColor);
+    const QPalette& viewPalette = viewport()->palette();
+    painter.setBackground(viewPalette.base());
+    painter.fillRect(event->rect(), viewPalette.base());
 
     painter.setFont(font);
     if (font != painter.font()) {
@@ -924,7 +913,7 @@ void TextViewerWidget::paintEvent(QPaintEvent *event)
     // it might paint over some parts of a few letters.
     int highlightY = startY + (caretLineIndex-lineIndex) * lineSpacing;
     painter.setPen(Qt::NoPen);
-    painter.setBrush(palette().color(QPalette::AlternateBase));
+    painter.setBrush(viewPalette.alternateBase());
     painter.drawRect(0, highlightY, contentsRect().width(), lineSpacing);
 
     int markedLineIndex = content->getBookmarkedLineIndex();
@@ -932,7 +921,7 @@ void TextViewerWidget::paintEvent(QPaintEvent *event)
     if (markedLineIndex >= 0) {
         // Drawing the black frame around the line which is marked.
         int bookmarkY = startY + (markedLineIndex-lineIndex) * lineSpacing;
-        painter.setPen(palette().color(QPalette::Text));
+        painter.setPen(viewPalette.text().color());
         painter.setBrush(Qt::NoBrush);
         painter.drawRect(0, bookmarkY, viewport()->size().width()-1, lineSpacing-1);
     }
@@ -941,7 +930,7 @@ void TextViewerWidget::paintEvent(QPaintEvent *event)
     Pos selectionEnd = getSelectionEnd();
 
     // draw the lines
-    for (int y = startY; y < r.y() + r.height() && lineIndex < numLines; ++lineIndex, y += lineSpacing) {
+    for (int y = startY; y < viewport()->height() && lineIndex < numLines; ++lineIndex, y += lineSpacing) {
         if (selectionStart.line > lineIndex || selectionEnd.line < lineIndex || selectionStart == selectionEnd)
             // this line is entirely unselected (the last term means that there is no selection at all)
             drawLine(painter, lineIndex, x, y, false);
@@ -987,7 +976,7 @@ static int readInt(const char *&textPointer)
     return result;
 }
 
-void TextViewerWidget::readColor(const char *&textPointer, QColor& color)
+void TextViewerWidget::readColor(const char *&textPointer, QColor& color, const std::vector<QColor>& terminalPalette)
 {
     int format = readInt(textPointer);
 
@@ -1044,6 +1033,9 @@ void TextViewerWidget::performSgrControlSequence(const char *&textPointer, const
 
     ++textPointer;
 
+    const auto& terminalPalette = viewport()->palette().base().color().lightnessF() < 0.6
+            ? darkThemeTerminalPalette : lightThemeTerminalPalette;
+
     while (*textPointer != 0 && *textPointer != 'm') {
 
         if (!(*textPointer == ';' || *textPointer == 'm' || (*textPointer >= '0' && *textPointer <= '9')))
@@ -1054,13 +1046,13 @@ void TextViewerWidget::performSgrControlSequence(const char *&textPointer, const
         if (action >= 30 && action <= 37)
             fgColor = terminalPalette[action-30];
         else if (action == 38)
-            readColor(textPointer, fgColor); // 5;n or 2;r;g;b
+            readColor(textPointer, fgColor, terminalPalette); // 5;n or 2;r;g;b
         else if (action == 39)
             fgColor = QColor();
         else if (action >= 40 && action <= 47)
             bgColor = terminalPalette[action-40];
         else if (action == 48)
-            readColor(textPointer, bgColor); // 5;n or 2;r;g;b
+            readColor(textPointer, bgColor, terminalPalette); // 5;n or 2;r;g;b
         else if (action == 49)
             bgColor = QColor();
         else if (action >= 90 && action <= 97)
@@ -1138,7 +1130,11 @@ void TextViewerWidget::drawLine(QPainter& painter, int lineIndex, int x, int y, 
 
     int inColumn = 0;
 
-    QColor curBgColor = QColor(), curFgColor = foregroundColor;
+    const QPalette& viewPalette = viewport()->palette();
+    QColor foregroundColor = viewPalette.text().color();
+    QColor selectionBackgroundColor = viewPalette.highlight().color();
+    QColor selectionForegroundColor = viewPalette.highlightedText().color();
+    QColor curBgColor, curFgColor = foregroundColor;
     // This is the "opposite of bold" - although they can be enabled at the same time.
     // Not using the alpha component of fgColor because color and faintness are supposed to be independent.
     bool faint = false;

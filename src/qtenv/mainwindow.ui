@@ -479,10 +479,6 @@ Total number of messages created since start of the simulation</string>
    <property name="checkable">
     <bool>true</bool>
    </property>
-   <property name="icon">
-    <iconset resource="icons.qrc">
-     <normaloff>:/tools/step</normaloff>:/tools/step</iconset>
-   </property>
    <property name="text">
     <string>&amp;Step</string>
    </property>
@@ -500,10 +496,6 @@ Total number of messages created since start of the simulation</string>
    <property name="checkable">
     <bool>true</bool>
    </property>
-   <property name="icon">
-    <iconset resource="icons.qrc">
-     <normaloff>:/tools/run</normaloff>:/tools/run</iconset>
-   </property>
    <property name="text">
     <string>&amp;Run</string>
    </property>
@@ -518,10 +510,6 @@ Total number of messages created since start of the simulation</string>
    </property>
   </action>
   <action name="actionSetUpConfiguration">
-   <property name="icon">
-    <iconset resource="icons.qrc">
-     <normaloff>:/tools/newrun</normaloff>:/tools/newrun</iconset>
-   </property>
    <property name="text">
     <string>&amp;Set Up a Configuration...</string>
    </property>
@@ -530,10 +518,6 @@ Total number of messages created since start of the simulation</string>
    </property>
   </action>
   <action name="actionStop">
-   <property name="icon">
-    <iconset resource="icons.qrc">
-     <normaloff>:/tools/stop</normaloff>:/tools/stop</iconset>
-   </property>
    <property name="text">
     <string>S&amp;top Execution</string>
    </property>
@@ -550,10 +534,6 @@ Total number of messages created since start of the simulation</string>
   <action name="actionFastRun">
    <property name="checkable">
     <bool>true</bool>
-   </property>
-   <property name="icon">
-    <iconset resource="icons.qrc">
-     <normaloff>:/tools/fast</normaloff>:/tools/fast</iconset>
    </property>
    <property name="text">
     <string>&amp;Fast Run (rare display updates)</string>
@@ -572,10 +552,6 @@ Total number of messages created since start of the simulation</string>
    <property name="checkable">
     <bool>true</bool>
    </property>
-   <property name="icon">
-    <iconset resource="icons.qrc">
-     <normaloff>:/tools/express</normaloff>:/tools/express</iconset>
-   </property>
    <property name="text">
     <string>E&amp;xpress Run (tracing off)</string>
    </property>
@@ -593,10 +569,6 @@ Total number of messages created since start of the simulation</string>
    <property name="checkable">
     <bool>true</bool>
    </property>
-   <property name="icon">
-    <iconset resource="icons.qrc">
-     <normaloff>:/tools/until</normaloff>:/tools/until</iconset>
-   </property>
    <property name="text">
     <string>Run &amp;Until...</string>
    </property>
@@ -611,10 +583,6 @@ Total number of messages created since start of the simulation</string>
    </property>
   </action>
   <action name="actionLoadNedFile">
-   <property name="icon">
-    <iconset resource="icons.qrc">
-     <normaloff>:/tools/loadned</normaloff>:/tools/loadned</iconset>
-   </property>
    <property name="text">
     <string>&amp;Load NED File...</string>
    </property>
@@ -623,10 +591,6 @@ Total number of messages created since start of the simulation</string>
    </property>
   </action>
   <action name="actionConcludeSimulation">
-   <property name="icon">
-    <iconset resource="icons.qrc">
-     <normaloff>:/tools/finish</normaloff>:/tools/finish</iconset>
-   </property>
    <property name="text">
     <string>&amp;Conclude Simulation</string>
    </property>
@@ -637,10 +601,6 @@ Total number of messages created since start of the simulation</string>
   <action name="actionEventlogRecording">
    <property name="checkable">
     <bool>true</bool>
-   </property>
-   <property name="icon">
-    <iconset resource="icons.qrc">
-     <normaloff>:/tools/recordeventlog</normaloff>:/tools/recordeventlog</iconset>
    </property>
    <property name="text">
     <string>&amp;Eventlog Recording</string>
@@ -653,10 +613,6 @@ Total number of messages created since start of the simulation</string>
    </property>
   </action>
   <action name="actionFindInspectObjects">
-   <property name="icon">
-    <iconset resource="icons.qrc">
-     <normaloff>:/tools/findobj</normaloff>:/tools/findobj</iconset>
-   </property>
    <property name="text">
     <string>&amp;Find/Inspect Objects...</string>
    </property>
@@ -674,10 +630,6 @@ Total number of messages created since start of the simulation</string>
    <property name="checked">
     <bool>false</bool>
    </property>
-   <property name="icon">
-    <iconset resource="icons.qrc">
-     <normaloff>:/tools/vertical</normaloff>:/tools/vertical</iconset>
-   </property>
    <property name="text">
     <string>Vertical Main Window Layout</string>
    </property>
@@ -688,10 +640,6 @@ Total number of messages created since start of the simulation</string>
   <action name="actionHorizontalLayout">
    <property name="checkable">
     <bool>true</bool>
-   </property>
-   <property name="icon">
-    <iconset resource="icons.qrc">
-     <normaloff>:/tools/horizontal</normaloff>:/tools/horizontal</iconset>
    </property>
    <property name="text">
     <string>Horizontal Main Window Layout</string>
@@ -704,10 +652,6 @@ Total number of messages created since start of the simulation</string>
    <property name="checked">
     <bool>false</bool>
    </property>
-   <property name="icon">
-    <iconset resource="icons.qrc">
-     <normaloff>:/tools/fes</normaloff>:/tools/fes</iconset>
-   </property>
    <property name="text">
     <string>&amp;Timeline</string>
    </property>
@@ -719,10 +663,6 @@ Total number of messages created since start of the simulation</string>
    </property>
   </action>
   <action name="actionPreferences">
-   <property name="icon">
-    <iconset resource="icons.qrc">
-     <normaloff>:/tools/config</normaloff>:/tools/config</iconset>
-   </property>
    <property name="text">
     <string>&amp;Preferences...</string>
    </property>
@@ -743,10 +683,6 @@ Total number of messages created since start of the simulation</string>
    </property>
   </action>
   <action name="actionDebugNextEvent">
-   <property name="icon">
-    <iconset resource="icons.qrc">
-     <normaloff>:/tools/debugnextevent</normaloff>:/tools/debugnextevent</iconset>
-   </property>
    <property name="text">
     <string>&amp;Debug Next Step</string>
    </property>
@@ -755,10 +691,6 @@ Total number of messages created since start of the simulation</string>
    </property>
   </action>
   <action name="actionRebuildNetwork">
-   <property name="icon">
-    <iconset resource="icons.qrc">
-     <normaloff>:/tools/rebuild</normaloff>:/tools/rebuild</iconset>
-   </property>
    <property name="text">
     <string>Re&amp;build Network</string>
    </property>
@@ -836,10 +768,6 @@ Total number of messages created since start of the simulation</string>
    <property name="checkable">
     <bool>true</bool>
    </property>
-   <property name="icon">
-    <iconset resource="icons.qrc">
-     <normaloff>:/tools/recordvideo</normaloff>:/tools/recordvideo</iconset>
-   </property>
    <property name="text">
     <string>&amp;Video Recording</string>
    </property>
@@ -854,10 +782,6 @@ Total number of messages created since start of the simulation</string>
    <property name="checkable">
     <bool>true</bool>
    </property>
-   <property name="icon">
-    <iconset resource="icons.qrc">
-     <normaloff>:/tools/props</normaloff>:/tools/props</iconset>
-   </property>
    <property name="text">
     <string>Animation Parameters</string>
    </property>
@@ -871,10 +795,6 @@ Total number of messages created since start of the simulation</string>
   <action name="actionDebugOnErrors">
    <property name="checkable">
     <bool>true</bool>
-   </property>
-   <property name="icon">
-    <iconset resource="icons.qrc">
-     <normaloff>:/tools/debugger</normaloff>:/tools/debugger</iconset>
    </property>
    <property name="text">
     <string>Debug On Errors</string>
@@ -931,10 +851,6 @@ Total number of messages created since start of the simulation</string>
   <action name="actionMainMenu">
    <property name="text">
     <string>Main &amp;Menu</string>
-   </property>
-   <property name="icon">
-    <iconset resource="icons.qrc">
-     <normaloff>:/tools/menu</normaloff>:/tools/menu</iconset>
    </property>
    <property name="toolTip">
     <string>Open the main menu here as a dropdown</string>

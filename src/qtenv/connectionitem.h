@@ -91,6 +91,8 @@ public:
     void setHalfLength(bool enabled);
     bool isHalfLength() const { return halfLength; }
 
+    bool intersectsLine(const QRectF& sceneRect) const;
+
     QRectF boundingRect() const override { return points.boundingRect(); }
     void paint(QPainter *, const QStyleOptionGraphicsItem *, QWidget *) override { /* empty */ }
     QPainterPath shape() const override { return shape_; }

@@ -64,6 +64,7 @@ private:
     QVector<cObject*> getObjectsUnderCursor(QPointF pos);
 
 protected:
+    void changeEvent(QEvent *event) override;
     virtual void mousePressEvent(QMouseEvent *event);
     virtual void mouseDoubleClickEvent(QMouseEvent *event);
     virtual void resizeEvent(QResizeEvent *event);

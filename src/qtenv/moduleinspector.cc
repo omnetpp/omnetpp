@@ -198,42 +198,42 @@ QToolBar *ModuleInspector::createToolbar(bool isTopLevel)
         addTopLevelToolBarActions(toolbar);
     else {
         // general
-        goBackAction = toolbar->addAction(QIcon(":/tools/back"), "Back", this, SLOT(goBack()));
-        goForwardAction = toolbar->addAction(QIcon(":/tools/forward"), "Forward", this, SLOT(goForward()));
-        goUpAction = toolbar->addAction(QIcon(":/tools/parent"), "Go to parent module", this, SLOT(inspectParent()));
+        goBackAction = setThemedIcon(toolbar->addAction("Back", this, SLOT(goBack())), ":/tools/back");
+        goForwardAction = setThemedIcon(toolbar->addAction("Forward", this, SLOT(goForward())), ":/tools/forward");
+        goUpAction = setThemedIcon(toolbar->addAction("Go to parent module", this, SLOT(inspectParent())), ":/tools/parent");
     }
     toolbar->addSeparator();
 
-    toolbar->addAction(QIcon(":/tools/mrun"), "Run until next event in this module", this, SLOT(runUntil()));
-    QAction *action = toolbar->addAction(QIcon(":/tools/mfast"), "Fast run until next event in this module (Ctrl+F4)", this, SLOT(fastRunUntil()));
+    setThemedIcon(toolbar->addAction("Run until next event in this module", this, SLOT(runUntil())), ":/tools/mrun");
+    QAction *action = setThemedIcon(toolbar->addAction("Fast run until next event in this module (Ctrl+F4)", this, SLOT(fastRunUntil())), ":/tools/mfast");
     action->setShortcut((int)Qt::CTRL | Qt::Key_F4);
     toolbar->addAction(getQtenv()->getMainWindow()->getStopAction());
     toolbar->addSeparator();
 
     // canvas-specfic
-    action = toolbar->addAction(QIcon(":/tools/redraw"), "Re-layout", this, SLOT(relayout()));
+    action = setThemedIcon(toolbar->addAction("Re-layout", this, SLOT(relayout())), ":/tools/redraw");
     action->setShortcut((int)Qt::CTRL | Qt::Key_R);
     canvasRelayoutAction = action;
-    action = toolbar->addAction(QIcon(":/tools/zoomin"), "Zoom in", this, SLOT(zoomIn()));
+    action = setThemedIcon(toolbar->addAction("Zoom in", this, SLOT(zoomIn())), ":/tools/zoomin");
     action->setShortcut((int)Qt::CTRL | Qt::Key_Plus);
     canvasZoomInAction = action;
-    action = toolbar->addAction(QIcon(":/tools/zoomout"), "Zoom out", this, SLOT(zoomOut()));
+    action = setThemedIcon(toolbar->addAction("Zoom out", this, SLOT(zoomOut())), ":/tools/zoomout");
     action->setShortcut((int)Qt::CTRL | Qt::Key_Minus);
     canvasZoomOutAction = action;
-    action = toolbar->addAction(QIcon(":/tools/layers"), "Show/Hide Canvas Layers...", this, SLOT(showCanvasLayersDialog()));
+    action = setThemedIcon(toolbar->addAction("Show/Hide Canvas Layers...", this, SLOT(showCanvasLayersDialog())), ":/tools/layers");
     canvasLayersAction = action;
 
     // osg-specific
-    action = toolbar->addAction(QIcon(":/tools/reset"), "Reset view");
+    action = setThemedIcon(toolbar->addAction("Reset view"), ":/tools/reset");
     resetOsgViewAction = action;
     toolbar->addSeparator();
 
     // mode switching
-    action = toolbar->addAction(QIcon(":/tools/3dscene"), "3D scene", this, SLOT(switchToOsgView()));
+    action = setThemedIcon(toolbar->addAction("3D scene", this, SLOT(switchToOsgView())), ":/tools/3dscene");
     action->setCheckable(true);
     switchToOsgViewAction = action;
 
-    action = toolbar->addAction(QIcon(":/tools/modulegraphics"), "Module", this, SLOT(switchToCanvasView()));
+    action = setThemedIcon(toolbar->addAction("Module", this, SLOT(switchToCanvasView())), ":/tools/modulegraphics");
     action->setCheckable(true);
     switchToCanvasViewAction = action;
 
