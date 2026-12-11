@@ -101,7 +101,7 @@ First, deliberately introduce an error into the program. In
 When you launch the simulation in normal mode (:guilabel:`Run` button) and try to run it,
 you'll get an error message like this:
 
-.. figure:: images/error.png
+.. figure:: images/errordialog.png
     :figwidth: 450px
 
 Now, run the simulation in :guilabel:`Debug` mode. Due to a ``debug-on-errors`` option
