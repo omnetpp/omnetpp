@@ -95,13 +95,20 @@ echo_root_run() {
     fi
 }
 
+# PIPX_BIN_DIR matters because pipx may be configured to install outside ~/.local/bin (e.g. /opt/pipx_bin on GitHub's runners)
+locate_uv() {
+    local user_bin="$1"
+    for UV in "$(command -v uv)" "${PIPX_BIN_DIR:+$PIPX_BIN_DIR/uv}" "$HOME/.local/bin/uv" "$user_bin/uv"; do
+        [[ -n "$UV" && -x "$UV" ]] && return 0
+    done
+    return 1
+}
+
 # locate uv or install it for the current user (pipx is preferred because 'pip --user' is refused on PEP 668 distros)
 find_or_install_uv() {
     local user_bin
     user_bin="$($PYTHON3 -m site --user-base || true)/bin" # exits with 1 when the user site is disabled (e.g. NixOS, inside a venv)
-    for UV in "$(command -v uv)" "$HOME/.local/bin/uv" "$user_bin/uv"; do
-        [[ -n "$UV" && -x "$UV" ]] && return
-    done
+    locate_uv "$user_bin" && return
 
     echo_q
     echo_q -e "${GREEN}*** Installing uv for the current user ***${RESET}"
@@ -111,12 +118,12 @@ find_or_install_uv() {
     else
         echo_run $PYTHON3 -m pip install --user uv
     fi
-    for UV in "$HOME/.local/bin/uv" "$user_bin/uv"; do
-        if [[ -x "$UV" ]]; then
+    if locate_uv "$user_bin"; then
+        if [[ "$(command -v uv)" != "$UV" ]]; then
             echo_q -e "${YELLOW}uv was installed as '$UV'. Add '$(dirname $UV)' to your PATH to use it from the command line.${RESET}"
-            return
         fi
-    done
+        return
+    fi
     echo_q -e "${RED}Could not install uv. Install it manually (see https://docs.astral.sh/uv/) and re-run this script.${RESET}"
     exit 1
 }
