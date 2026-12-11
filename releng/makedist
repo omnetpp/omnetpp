@@ -331,6 +331,15 @@ if [ "$unneededfiles" != "" ]; then
     rm $unneededfiles
 fi
 
+# Windows and the default macOS file system are case-insensitive: paths that differ
+# only in case overwrite each other when the archive is extracted there
+casedups=$(find . | LC_ALL=C sort -f | uniq -Di)
+if [ "$casedups" != "" ]; then
+    echo "--- error: paths that differ only in case, which collide on Windows and macOS: ---"
+    echo "$casedups"
+    exit 1
+fi
+
 cd ..
 # pack and create tar.gz archives
 # sleep/sync hack to avoid tar errors about changed files: http://www.mail-archive.com/bug-tar@gnu.org/msg01456.html
