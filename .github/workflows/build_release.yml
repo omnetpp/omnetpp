@@ -67,7 +67,7 @@ jobs:
       matrix:
         include:
           - { os: ubuntu-24.04, build: linux-x86_64, preinstall_cmd: "sudo apt update" }
-          - { os: macos-14, build: macos-aarch64 }
+          - { os: macos-15, build: macos-aarch64 }
           - { os: windows-latest, build: windows-x86_64 }
 
     runs-on: ${{ matrix.os }}
