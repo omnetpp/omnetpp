@@ -109,7 +109,13 @@ void cResultListener::receiveSignal(cComponent *source, simsignal_t signalID, co
 void cResultListener::receiveSignal(cComponent *source, simsignal_t signalID, cObject *obj, cObject *details)
 {
     try {
-        cITimestampedValue *v = dynamic_cast<cITimestampedValue *>(obj);
+        // note: a failed dynamic_cast is expensive, and a listener mostly receives objects of the same type (e.g. packets)
+        cITimestampedValue *v = nullptr;
+        if (obj != nullptr && &typeid(*obj) != lastOtherType) {
+            v = dynamic_cast<cITimestampedValue *>(obj);
+            if (!v)
+                lastOtherType = &typeid(*obj);
+        }
         if (!v)
             receiveSignal(nullptr, getSimulation()->getSimTime(), obj, details);
         else {
