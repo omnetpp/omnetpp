@@ -1,0 +1,63 @@
+%description:
+Test that fields of enum types are editable via the class descriptor, like
+fields of other primitive types, unless the field says otherwise.
+
+%file: test.msg
+
+namespace @TESTNAME@;
+
+enum Color
+{
+    RED = 1;
+    GREEN = 2;
+    BLUE = 5;
+};
+
+enum Size
+{
+    @class;
+    SMALL = 1;
+    LARGE = 2;
+};
+
+message MyMessage
+{
+    Color color = RED;
+    Size size = Size::SMALL;
+    Color colors[2] = RED;
+    Color readonlyColor @readonly = RED;
+    Color nonEditableColor @editable(false) = RED;
+};
+
+%includes:
+#include "test_m.h"
+
+%activity:
+
+MyMessage msg;
+any_ptr object = toAnyPtr(&msg);
+cClassDescriptor *desc = msg.getDescriptor();
+
+for (const char *name : {"color", "size", "colors", "readonlyColor", "nonEditableColor"})
+    EV << name << " editable: " << (desc->getFieldIsEditable(desc->findField(name)) ? "yes" : "no") << endl;
+
+desc->setFieldValueAsString(object, desc->findField("color"), 0, "GREEN");
+desc->setFieldValueAsString(object, desc->findField("size"), 0, "LARGE");
+desc->setFieldValueAsString(object, desc->findField("colors"), 1, "BLUE");
+EV << "color: " << msg.getColor() << endl;
+EV << "size: " << (int)msg.getSize() << endl;
+EV << "colors: " << msg.getColors(0) << " " << msg.getColors(1) << endl;
+
+desc->setFieldValue(object, desc->findField("color"), 0, (intval_t)BLUE);
+EV << "color: " << msg.getColor() << endl;
+
+%contains: stdout
+color editable: yes
+size editable: yes
+colors editable: yes
+readonlyColor editable: no
+nonEditableColor editable: no
+color: 2
+size: 2
+colors: 1 5
+color: 5

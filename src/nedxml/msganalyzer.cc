@@ -741,6 +741,7 @@ MsgAnalyzer::ClassInfo MsgAnalyzer::extractEnumInfo(ASTNode *enumElem, const std
     // isOpaque, byValue, data types, etc.
     enumInfo.isOpaque = true;
     enumInfo.byValue = true;
+    enumInfo.isEditable = true;
     enumInfo.subclassable = false;
     enumInfo.supportsPtr = false;
 
