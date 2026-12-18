@@ -16,8 +16,9 @@ ARG VERSION
 # TRICK: we use the PROMPT_COMMAND environment variable to source entrypoint.sh
 # right before the user prompt is shown and then unset it to prevent it from 
 # being called again when the next prompt is shown.
+# \$ leaves the variable to the shell; otherwise it would be expanded (to nothing) when the image is built.
 ENV OPP_VER=$VERSION
-ENV PROMPT_COMMAND="[[ '$__omnetpp_root_dir' != '/opt/omnetpp-$OPP_VER' ]] || source /opt/omnetpp-$OPP_VER/setenv; unset PROMPT_COMMAND"
+ENV PROMPT_COMMAND="[[ \$__omnetpp_root_dir == '/opt/omnetpp-$OPP_VER' ]] || source /opt/omnetpp-$OPP_VER/setenv; unset PROMPT_COMMAND"
 
 ADD omnetpp-$VERSION-linux-x86_64.tgz /opt/
 
